@@ -14,6 +14,7 @@ results, so one deck score grades both copies' simulated decks.
 
 import argparse
 import gzip
+import inspect
 import itertools
 import json
 import os
@@ -56,12 +57,16 @@ class App:
         self.metrics = SetMetrics(self.dataset)
         from src.advisor import deck_builder, deck_scorer
 
-        # Suggest Deck's simulator stats and sideboards are only shown in the
-        # app; they don't rank its decks. Skipping them leaves the decks and their
-        # order as they were and makes Suggest Deck about twenty times faster.
-        deck_builder.simulate_deck = lambda *args, **kwargs: {}
-        deck_builder.get_sideboard = lambda *args, **kwargs: []
         self.deck_builder, self.scorer = deck_builder, deck_scorer
+        # Older builders use mana simulation in ranking. Only opt out when
+        # the app explicitly supports skipping display-only work.
+        suggest_parameters = inspect.signature(deck_builder.suggest_deck).parameters
+        self.suggest_options = (
+            {"include_display_data": False}
+            if "include_display_data" in suggest_parameters
+            else {}
+        )
+        self.deck_scoring_colors = getattr(deck_scorer, "deck_scoring_colors", None)
 
         # The dump names double-faced cards by their front face only.
         self.full_names = {}
@@ -119,7 +124,7 @@ class App:
         return max(
             (
                 (
-                    cl.calculate_holistic_score(deck, colors, len(pool), self.metrics)[0],
+                    self.score_deck(deck, len(pool), legacy_colors=colors),
                     deck,
                     colors,
                 )
@@ -130,13 +135,17 @@ class App:
             default=(0.0, [], []),
         )
 
-    def score_deck(self, deck, pool_size):
-        """The deck score of a finished deck, with its colors read from its cards.
-
-        The colors are those the spells' costs ask for, most pips first, as
-        Suggest Deck reads them. A builder's own account of its colors isn't
-        used, so the same cards always get the same score, whichever copy of
-        the app built the deck (simulate.grade)."""
+    def score_deck(self, deck, pool_size, *, legacy_colors=None):
+        """Score a finished deck from its cards using the app's color rules."""
+        if self.deck_scoring_colors is not None:
+            colors, splash = self.deck_scoring_colors(deck)
+            return self.scorer.calculate_holistic_score(
+                deck, colors, pool_size, self.metrics, splash_colors=splash
+            )[0]
+        if legacy_colors is not None:
+            return self.scorer.calculate_holistic_score(
+                deck, legacy_colors, pool_size, self.metrics
+            )[0]
         # Imported here: copies of the app from before November 2026 have no
         # src.mana_cost, and can still be replayed without --simulate.
         from src.mana_cost import mana_color_demand
@@ -153,7 +162,9 @@ class App:
     def suggest(self, pool):
         """Suggest Deck's decks for the pool, best first, as the app shows them."""
         self.deck_builder.clear_deck_cache()
-        return self.deck_builder.suggest_deck(pool, self.metrics, None, "PremierDraft")
+        return self.deck_builder.suggest_deck(
+            pool, self.metrics, None, "PremierDraft", **self.suggest_options
+        )
 
     def pool_gihwr(self, pool):
         """Mean GIH WR of the best 23 cards castable in one color pair (a yardstick)."""

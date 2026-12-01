@@ -109,4 +109,6 @@ def test_skill_bins_are_two_buckets_wide():
     assert report.skill_bin(0.7000000000000001) == 10
     assert report.skill_bin(0.0) == report.skill_bin(0.24) == 0
     assert report.skill_bin(0.76) == report.skill_bin(0.82) == 11
+    assert report.skill_bin(float("-inf")) == 0
+    assert report.skill_bin(float("inf")) == 11
     assert report.skill_bin(None) is None

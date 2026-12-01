@@ -21,6 +21,7 @@ from src.advisor.deck_scorer import (
     get_card_rating,
     identify_top_pairs,
     calculate_holistic_score,
+    deck_scoring_colors,
     estimate_record,
 )
 from src.advisor.simulator import simulate_deck
@@ -311,6 +312,8 @@ def suggest_deck(
     event_type="PremierDraft",
     progress_callback=None,
     dataset_name=None,
+    *,
+    include_display_data=True,
 ):
     sorted_decks = {}
     pool_size = len(taken_cards)
@@ -324,7 +327,9 @@ def suggest_deck(
         pool_sig = tuple(
             sorted([f"{c.get('name', '')}:{c.get('count', 1)}" for c in taken_cards])
         )
-        cache_key = (event_type, dataset_name, len(taken_cards), pool_sig)
+        cache_key = (
+            event_type, dataset_name, len(taken_cards), pool_sig, include_display_data
+        )
 
         if cache_key in GLOBAL_DECK_CACHE:
             if progress_callback:
@@ -334,15 +339,18 @@ def suggest_deck(
         color_options = identify_top_pairs(taken_cards, metrics)
         all_variants, incomplete_variants = [], []
         seen_signatures = set()
-        simulated_cache = {}  # Cache to prevent random variance on identical decks
-
-        def process_variant(variant_name, deck, sb, colors, arch_key, splash=()):
+        def process_variant(variant_name, deck, colors, arch_key):
             if not deck:
                 return
             spells = [c for c in deck if "Land" not in c.get("types", [])]
             spell_count = sum(c.get("count", 1) for c in spells)
             if spell_count < 15:
                 return
+
+            sig = tuple(sorted(f"{c['name']}:{c.get('count', 1)}" for c in deck))
+            if sig in seen_signatures:
+                return
+            seen_signatures.add(sig)
 
             pips = mana_color_demand(spells, colors)
 
@@ -360,80 +368,43 @@ def suggest_deck(
             if not identity_colors:
                 identity_colors = active_colors[:2] if active_colors else []
 
-            if not active_colors:
+            scoring_colors, splash = deck_scoring_colors(deck)
+            main = [c for c in scoring_colors if c not in splash]
+            if not scoring_colors:
                 true_arch_key, true_variant_name = arch_key, variant_name
             else:
-                if len(active_colors) == 1:
-                    true_arch_key, true_variant_name = active_colors[0], "Consistent"
-                elif len(active_colors) == 2:
-                    if pips[active_colors[1]] <= 3:
-                        true_arch_key, true_variant_name = (
-                            active_colors[0],
-                            f"Splash {active_colors[1]}",
-                        )
-                    else:
-                        true_arch_key = "".join(
-                            sorted(
-                                active_colors[:2],
-                                key=lambda x: constants.CARD_COLORS.index(x),
-                            )
-                        )
-                        true_variant_name = "Consistent"
+                true_arch_key = normalize_color_string("".join(main[:2]))
+                if splash:
+                    true_variant_name = f"Splash {splash[0]}"
+                elif len(main) <= 2:
+                    true_variant_name = "Consistent"
+                elif "Soup" in variant_name:
+                    true_variant_name = "Good Stuff (Soup)"
                 else:
-                    true_arch_key = "".join(
-                        sorted(
-                            active_colors[:2],
-                            key=lambda x: constants.CARD_COLORS.index(x),
-                        )
-                    )
                     true_variant_name = (
-                        "Good Stuff (Soup)"
-                        if "Soup" in variant_name
-                        else f"Splash {''.join(active_colors[2:])}"
+                        "Three Colors" if len(main) == 3 else "Four+ Colors"
                     )
 
-            opt_deck, opt_sb, opt_note = deck, sb, ""
-
-            # Generate a strict string signature of the 40-card deck
-            deck_sig = "|".join(
-                sorted([f"{c['name']}:{c.get('count', 1)}" for c in opt_deck])
+            score, breakdown = calculate_holistic_score(
+                deck, scoring_colors, pool_size, metrics, splash_colors=splash
             )
-
-            if deck_sig in simulated_cache:
-                opt_stats, score, breakdown = simulated_cache[deck_sig]
-            else:
-                opt_stats = simulate_deck(opt_deck, iterations=10000)
-                # The colors the build was made in are its main colors; any
-                # other color its spells need is a splash.
-                main = [c for c in colors if c not in splash]
-                score, breakdown = calculate_holistic_score(
-                    opt_deck,
-                    active_colors,
-                    pool_size,
-                    metrics,
-                    splash_colors=[c for c in active_colors if c not in main],
-                )
-                simulated_cache[deck_sig] = (opt_stats, score, breakdown)
-
-            sig = tuple(
-                sorted([f"{c.get('name')}:{c.get('count', 1)}" for c in opt_deck])
-            )
-            if sig in seen_signatures:
-                return
-            seen_signatures.add(sig)
 
             variant_data = {
                 "label_prefix": true_variant_name,
                 "type": "Deck",
                 "rating": score,
                 "record": estimate_record(score, is_bo3),
-                "deck_cards": opt_deck,
-                "sideboard_cards": opt_sb,
+                "deck_cards": deck,
+                "sideboard_cards": (
+                    get_sideboard(taken_cards, deck) if include_display_data else []
+                ),
                 "colors": active_colors,
                 "identity_colors": identity_colors,
                 "breakdown": breakdown,
-                "stats": opt_stats,
-                "optimization_note": opt_note,
+                "stats": (
+                    simulate_deck(deck, iterations=10000) if include_display_data else {}
+                ),
+                "optimization_note": "",
             }
 
             full_label = f"{true_arch_key} {true_variant_name} [Est: {variant_data['record']}] (Power: {score:.0f})"
@@ -455,7 +426,6 @@ def suggest_deck(
             process_variant(
                 "Consistent",
                 con_deck,
-                get_sideboard(taken_cards, con_deck),
                 main_colors,
                 arch_key,
             )
@@ -467,10 +437,8 @@ def suggest_deck(
                 process_variant(
                     f"Splash {splash_color}",
                     greedy_deck,
-                    get_sideboard(taken_cards, greedy_deck),
                     main_colors + [splash_color],
                     arch_key,
-                    splash=[splash_color],
                 )
 
         if progress_callback:
@@ -485,7 +453,6 @@ def suggest_deck(
             process_variant(
                 "Good Stuff (Soup)",
                 soup_deck,
-                get_sideboard(taken_cards, soup_deck),
                 soup_colors[:3] if soup_colors else ["All Decks"],
                 soup_arch_key,
             )

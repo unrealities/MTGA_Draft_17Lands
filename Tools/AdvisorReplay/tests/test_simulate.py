@@ -101,6 +101,22 @@ def test_missing_rows_are_forced_from_the_pools(one_round):
     assert out["win"] == pytest.approx(simulate.win_rate(78.0, app.scorer), abs=1e-4)
 
 
+def test_missing_wheel_row_respects_an_earlier_swap(one_round):
+    middle = [[f"p{p}-{i}" for i in range(11 - p)] for p in range(2, 9)]
+    opening = ["a", "h", *[f"c{i}" for i in range(8)]]
+    d = full_draft(
+        [[opening, *middle, ["a", "c7"], ["z"]]],
+        [["h", *[pack[0] for pack in middle], "a", "z"]],
+    )
+    del d["picks"][8]
+
+    counts = Counter()
+    out = simulate.simulate_draft(FakeApp(), d, counts)
+    assert [c["name"] for c in out["cards"]].count("a") == 1
+    assert out["cards"][8]["name"] == "h"
+    assert counts["wheel swap applied"] == 1
+
+
 def test_unaccountable_gap_skips_the_draft(one_round):
     d = full_draft([[["a", "b"], ["c", "d"], ["e"]]], [["a", "c", "e"]])
     del d["picks"][0]
@@ -126,6 +142,11 @@ def test_a_draft_missing_a_whole_pack_is_left_out():
     counts = Counter()
     assert simulate.simulate_draft(FakeApp(), dict(whole, picks=whole["picks"][:-1]), counts) is None
     assert counts == {"drafts: pools don't account for missing picks": 1}
+    # The other rows reveal pack size even if every last pick is absent.
+    d = dict(whole, picks=[p for p in whole["picks"] if p[1] != 3])
+    counts = Counter()
+    assert simulate.simulate_draft(FakeApp(), d, counts) is None
+    assert counts == {"drafts: pools don't account for missing picks": 1}
 
 
 def test_win_rate():
@@ -137,6 +158,19 @@ def test_win_rate():
 @pytest.fixture(scope="module")
 def app():
     return replay.App(DATASET)
+
+
+def test_replay_preserves_historical_deck_simulation(monkeypatch):
+    from src.advisor import deck_builder
+
+    simulator = deck_builder.simulate_deck
+
+    def historical_suggest(pool, metrics, configuration, event_type):
+        assert deck_builder.simulate_deck is simulator
+        return {"deck": {}}
+
+    monkeypatch.setattr(deck_builder, "suggest_deck", historical_suggest)
+    assert replay.App(DATASET).suggest([]) == {"deck": {}}
 
 
 def test_simulates_a_real_draft(app):
@@ -169,6 +203,39 @@ def test_simulates_a_real_draft(app):
     saved = json.loads(json.dumps(out))
     assert any(isinstance(c, dict) for c in saved["cards"])  # basic lands
     assert simulate.grade(app, saved) == out["win"]
+
+
+def test_quick_build_prices_the_same_splash_as_suggest_deck(app, monkeypatch):
+    monkeypatch.setattr(app.metrics, "get_metrics", lambda *_: (54.0, 4.0))
+
+    def spell(name, color, win_rate):
+        return {
+            "name": name,
+            "types": ["Creature"],
+            "colors": [color],
+            "mana_cost": "{2}{" + color + "}",
+            "cmc": 3,
+            "deck_colors": {"All Decks": {"gihwr": win_rate}},
+        }
+
+    def land(name, text, win_rate):
+        return {
+            "name": name,
+            "types": ["Land"],
+            "oracle_text": text,
+            "deck_colors": {"All Decks": {"gihwr": win_rate}},
+        }
+
+    pool = [
+        *[spell(f"Blue {i}", "U", 54.0) for i in range(12)],
+        *[spell(f"Black {i}", "B", 54.0) for i in range(11)],
+        spell("Red Bomb", "R", 75.0),
+        *[land(f"Fixer {i}", "{T}: Add one mana of any color.", 54.0) for i in range(3)],
+        *[land(f"Filler {i}", "{T}: Add {G}.", 40.0) for i in range(15)],
+    ]
+    best = next(iter(app.suggest(pool).values()))
+    assert best["breakdown"] == "Splash (-1.9)"
+    assert app.deck_score(pool) == pytest.approx(best["rating"])
 
 
 def test_grade_uses_the_judges_scorer_not_the_decks(app, monkeypatch):

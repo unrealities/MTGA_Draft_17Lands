@@ -310,6 +310,17 @@ def test_main_colors_beyond_two(mock_metrics):
     assert deck_features(deck, ["U", "B", "R", "G"], 45, mock_metrics)["four_colors"]
 
 
+def test_splash_counts_only_spells_that_need_the_color(mock_metrics):
+    deck = color_test_deck() + [
+        dict(make_card("Hybrid", count=3, colors=["U", "R"]), mana_cost="{U/R}"),
+        dict(make_card("Optional", colors=["R"]), mana_cost="{2/R}"),
+    ]
+    features = deck_features(
+        deck, ["U", "B", "R"], 45, mock_metrics, splash_colors=["R"]
+    )
+    assert features["splash_spells"] == 3
+
+
 def test_a_splash_costs_less_than_a_third_main_color(mock_metrics):
     deck = color_test_deck()
     splash, _ = calculate_holistic_score(

@@ -7,6 +7,7 @@ from math import comb, exp
 
 from src import constants
 from src.advisor.mana_base import ManaSourceAnalyzer
+from src.mana_cost import mana_color_demand, off_color_requirements
 from src.utils import normalize_color_string
 from src.sealed_logic import HeuristicEvaluator
 
@@ -159,6 +160,23 @@ WIN_LOG_ODDS_AT_BASE = 0.1503
 WIN_LOG_ODDS_PER_POINT = 0.05048
 
 
+def splash_spell_count(spells, main_colors):
+    return sum(
+        c.get("count", 1) for c in spells if off_color_requirements(c, main_colors)
+    )
+
+
+def deck_scoring_colors(deck):
+    """Infer scoring colors and a small splash from the deck's spell costs."""
+    spells = [c for c in deck if constants.CARD_TYPE_LAND not in c.get("types", [])]
+    pips = mana_color_demand(spells)
+    colors = sorted((c for c in pips if pips[c] > 0), key=lambda c: -pips[c])
+    # A single extra color that at most three spells require is a splash.
+    if 2 <= len(colors) <= 3 and 1 <= splash_spell_count(spells, colors[:-1]) <= 3:
+        return colors, colors[-1:]
+    return colors, []
+
+
 def deck_features(
     deck, colors, pool_size, metrics, tier_data=None, splash_colors=()
 ):
@@ -209,9 +227,7 @@ def deck_features(
     main = [c for c in colors if c not in splash]
     if splash and len(main) <= 2:
         features["splash"] = 1.0
-        features["splash_spells"] = sum(
-            c.get("count", 1) for c in spells if set(c.get("colors", [])) & splash
-        )
+        features["splash_spells"] = splash_spell_count(spells, main)
     elif len(main) == 3 and not splash:
         features["three_colors"] = 1.0
     elif len(main) >= 3:

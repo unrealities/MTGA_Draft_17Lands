@@ -104,7 +104,7 @@ def skill_bin(skill):
     """
     if skill is None:
         return None
-    points = min(max(round(skill * 100), 30), 74)
+    points = round(min(max(skill, 0.30), 0.74) * 100)
     return (points - 30) // 4
 
 
