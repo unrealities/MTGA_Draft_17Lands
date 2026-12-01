@@ -48,6 +48,11 @@ def card_names(draft):
     return {(p[0], p[1]): (p[2], p[3], p[4]) for p in draft["picks"]}
 
 
+def round_length(rows):
+    """A pack's remaining cards reveal its starting size even if its last row is missing."""
+    return max(pick + max(len(pack) - 1, 0) for (_, pick), (_, pack, _) in rows.items())
+
+
 def forced_picks(draft):
     """{(pack, pick): card} for picks the dump has no row for, read from the pools.
 
@@ -55,7 +60,7 @@ def forced_picks(draft):
     rows = card_names(draft)
     if not rows:
         return None
-    picks_per_round = max(k[1] for k in rows)
+    picks_per_round = round_length(rows)
     slots = [(r, p) for r in range(1, ROUNDS + 1) for p in range(1, picks_per_round + 1)]
     out, gap, before = {}, [], Counter()
     for slot in slots:
@@ -110,25 +115,33 @@ def simulate_draft(app, draft, counts):
         counts["drafts: pools don't account for missing picks"] += 1
         return None
     name = lambda n: app.full_names.get(n, n)  # dump names to dataset names
-    picks_per_round = max(k[1] for k in rows)
+    picks_per_round = round_length(rows)
     pool, agree, decided, swaps_fired = [], 0, 0, 0
     for r in range(1, ROUNDS + 1):
         pending = {}  # pack slot (pick - 1) % PLAYERS -> swaps
         for p in range(1, picks_per_round + 1):
+            slot = (p - 1) % PLAYERS
+            if p > PLAYERS:
+                counts["wheel picks"] += 1
             if (r, p) in forced:
-                pool.append(name(forced[(r, p)]))
+                pick = name(forced[(r, p)])
+                # The human pick proves this card survived to the wheel.
+                for mine, theirs in pending.get(slot, []):
+                    if mine == pick:
+                        pick = theirs
+                        counts["wheel swap applied"] += 1
+                        swaps_fired += 1
+                        break
+                pool.append(pick)
                 counts["picks forced (no row in the dump)"] += 1
                 continue
             taken, pack_names, _ = rows[(r, p)]
             theirs = name(taken)
-            slot = (p - 1) % PLAYERS
             before = counts["wheel swap applied"]
             pack_names, pending[slot] = returning_pack(
                 [name(n) for n in pack_names], pending.get(slot, []), counts
             )
             swaps_fired += counts["wheel swap applied"] > before
-            if p > PLAYERS:
-                counts["wheel picks"] += 1
             pack = app.cards(pack_names)
             distinct = {c["name"] for c in pack}
             if len(distinct) >= 2:

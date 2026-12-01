@@ -110,6 +110,16 @@ def test_deck_score_ignores_simulated_mana_rates(sample_pool, mock_metrics, monk
         deck_builder.clear_deck_cache()
         decks = suggest_deck(sample_pool, mock_metrics, Configuration())
         assert all(d["stats"] == stats for d in decks.values())
+        replay = suggest_deck(
+            sample_pool, mock_metrics, None, include_display_data=False
+        )
+        assert list(replay) == list(decks)
+        assert all(
+            d["stats"] == {} and d["sideboard_cards"] == [] for d in replay.values()
+        )
+        assert [d["deck_cards"] for d in replay.values()] == [
+            d["deck_cards"] for d in decks.values()
+        ]
         return [(d["rating"], d["breakdown"]) for d in decks.values()]
 
     try:
@@ -117,6 +127,42 @@ def test_deck_score_ignores_simulated_mana_rates(sample_pool, mock_metrics, monk
     finally:
         deck_builder.clear_deck_cache()
     assert calm and calm == awful
+
+
+def test_duplicate_build_keeps_its_splash_penalty(mock_metrics):
+    pool = [
+        {
+            "name": f"Blue {i}",
+            "types": ["Creature"],
+            "colors": ["U"],
+            "mana_cost": "{2}{U}",
+            "cmc": 3,
+            "deck_colors": {"All Decks": {"gihwr": 55.0}},
+        }
+        for i in range(22)
+    ]
+    pool.append(
+        dict(
+            pool[0],
+            name="Red Bomb",
+            colors=["R"],
+            mana_cost="{2}{R}",
+            deck_colors={"All Decks": {"gihwr": 65.0}},
+        )
+    )
+    pool.append(
+        {
+            "name": "Blue-Red Fixer",
+            "types": ["Land"],
+            "oracle_text": "{T}: Add {U} or {R}.",
+            "deck_colors": {"All Decks": {"gihwr": 55.0}},
+        }
+    )
+    decks = suggest_deck(pool, mock_metrics, None, include_display_data=False)
+    splash = [d for d in decks.values() if "Splash R" in d["label_prefix"]]
+    assert len(splash) == 1
+    assert splash[0]["breakdown"] == "Splash (-1.9)"
+    assert splash[0]["rating"] < next(iter(decks.values()))["rating"]
 
 
 def test_dynamic_mana_base_math():
