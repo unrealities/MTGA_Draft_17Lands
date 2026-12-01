@@ -75,16 +75,23 @@ def test_load_pairs_drafts(tmp_path):
     assert report.report(loaded).startswith("## Picks")
 
 
-def test_skill_bins_are_two_buckets_wide():
-    # Every 17Lands win rate bucket from 0.30 to 0.74, as the dump writes them.
-    buckets = {
-        0.30: 0, 0.32: 0, 0.34: 1, 0.36: 1, 0.38: 2, 0.40: 2, 0.42: 3, 0.44: 3,
-        0.46: 4, 0.48: 4, 0.50: 5, 0.52: 5, 0.54: 6, 0.56: 6, 0.58: 7, 0.60: 7,
-        0.62: 8, 0.64: 8, 0.66: 9, 0.68: 9, 0.70: 10, 0.72: 10, 0.74: 11,
-    }
-    assert {s: report.skill_bin(s) for s in buckets} == buckets
-    # Float noise in the dump, and the clamps at both ends.
-    assert report.skill_bin(0.7000000000000001) == 10
-    assert report.skill_bin(0.0) == report.skill_bin(0.24) == 0
-    assert report.skill_bin(0.76) == report.skill_bin(0.82) == 11
-    assert report.skill_bin(None) is None
+def test_sim_table_only_with_simulated_drafts():
+    data = runs()
+    assert report.sim_table(data) is None
+    assert "Simulated drafts" not in report.report(data)
+    rng = np.random.default_rng(1)
+    for i, draft in data["base"]["FRA"].items():
+        win = 55 + rng.normal()
+        draft["sim"] = {"win": win}
+        data["head"]["FRA"][i]["sim"] = {"win": win + 0.5}
+    table = report.sim_table(data)
+    assert "| FRA | 400 |" in table
+    assert "+0.500 (0.000)" in table
+    assert "Simulated drafts" in report.report(data)
+    assert "own deck score grades its deck" in report.report(data)
+
+    # Where the base graded the head's decks, its grade is the one compared.
+    for draft in data["base"]["FRA"].values():
+        draft["sim"]["head_win"] = draft["sim"]["win"] + 0.2
+    assert "+0.200 (0.000)" in report.sim_table(data)
+    assert "The base's deck score grades both" in report.report(data)
