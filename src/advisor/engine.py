@@ -46,7 +46,7 @@ class DraftAdvisor:
     # the pool's best quick build (src/advisor/deck_value.py). Its z over the
     # pack's distinct cards moves the card by this many SDs of the pack's
     # scores. Replaying 19 sets with ratings held out from the judge, weight 1
-    # raised the simulated decks' win rate by 0.8 points (46 SEs) and left how
+    # raised the simulated decks' win rate by 0.8 points (45 SEs) and left how
     # well picks match drafters' unchanged.
     DECK_VALUE_WEIGHT = 1.0
     # The last pick's values: the app refreshes advice more than once a pick.
