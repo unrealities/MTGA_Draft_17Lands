@@ -22,8 +22,10 @@ to the app that breaks the harness fails there.
   - *deck score*: the app's score for the best quick build of the final pool.
     More positive is better. Pool GIH WR is shown as a yardstick.
 
-  Both are per +1 SD and control for set and the drafter's skill and games
-  buckets.
+  Both are per +1 SD and control for set, games played, and the drafter's
+  historical game win rate. Skill is grouped in four-percentage-point buckets
+  starting at 30%, with 74% and above in the top bucket. The report computes
+  those boundaries in whole percentage points.
 - **Head minus base** for each, with a paired bootstrap standard error. Treat a
   difference smaller than about two SEs as no difference.
 
@@ -108,6 +110,19 @@ poetry run python Tools/AdvisorReplay/report.py results/*.json
 
 For simulated drafts, add `--simulate` to both replays and
 `--judge results/$SET.head.json` to the base's.
+
+For a holdout comparison, download the game dump and rebuild ratings twice.
+
+```sh
+curl -fsSLo games.csv.gz "https://data.17landscapes.com/analysis_data/game_data/game_data_public.$SET.PremierDraft.csv.gz"
+poetry run python Tools/AdvisorReplay/holdout.py --games games.csv.gz --drafts drafts.json.gz --dataset dataset.json.gz --rebuilt rebuilt.json.gz --heldout heldout.json.gz
+```
+
+Run both replays and the report for each dataset, using separate output
+directories for the two pairs. Compare the rebuilt and held-out runs to
+measure the effect of including the sampled drafts' games. The rebuild counts
+card copies for game-in-hand and games-not-seen rates, and excludes tutored
+copies from games-not-seen counts.
 
 Sampling reads the whole dump (about a minute); replaying 300 drafts through
 one copy of the advisor takes about 20 seconds.
