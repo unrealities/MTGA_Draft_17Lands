@@ -95,16 +95,22 @@ def _dummies(values):
     return [np.array([float(v == level) for v in values]) for level in levels]
 
 
+def skill_bin(skill):
+    """The drafter's win rate bucket in a bin 0.04 wide from 0.30: 0.30 and 0.32
+    are bin 0, 0.34 and 0.36 bin 1, and so on to bin 11 for 0.74 and above.
+
+    17Lands gives the win rate in steps of 0.02. This counts in whole percentage
+    points, because float division doesn't: (0.42 - 0.30) // 0.04 is 2.0, not 3.
+    """
+    if skill is None:
+        return None
+    points = min(max(round(skill * 100), 30), 74)
+    return (points - 30) // 4
+
+
 def controls(drafts, sets):
     """Intercept plus set, skill bucket and games bucket indicators."""
-    skill = [
-        (
-            None
-            if d["skill"] is None
-            else int((min(max(d["skill"], 0.30), 0.74) - 0.30) // 0.04)
-        )
-        for d in drafts
-    ]
+    skill = [skill_bin(d["skill"]) for d in drafts]
     columns = _dummies(sets) + _dummies(skill) + _dummies([d["games"] for d in drafts])
     return np.column_stack([np.ones(len(drafts)), *columns])
 
@@ -239,17 +245,77 @@ def per_set_table(runs):
     return "\n".join(lines)
 
 
-def report(runs):
-    return "\n\n".join(
-        [
-            "## Picks",
-            pick_table(runs),
-            "## Event wins",
-            wins_table(runs),
-            "## Top-1 by set (all drafters)",
-            per_set_table(runs),
+def sim_table(runs):
+    """Simulated drafts (replay.py --simulate): the deck win rate each advisor
+    reaches drafting the packs itself, or None if the replays didn't simulate.
+
+    The head's deck is graded by the base's deck score where the base judged it
+    (replay.py --judge), and by the head's own otherwise; see judged."""
+    lines = [
+        "| set | drafts | base | head | head minus base (SE) |",
+        "|---|---|---|---|---|",
+    ]
+    means, ses = [], []
+    for code in sorted(runs["base"]):
+        pairs = [
+            (b["sim"]["win"], b["sim"].get("head_win", runs["head"][code][i]["sim"]["win"]))
+            for i, b in runs["base"][code].items()
+            if b.get("sim") and runs["head"][code][i].get("sim")
         ]
-    )
+        if len(pairs) < 2:
+            continue
+        base, head = np.array(pairs).T
+        diff = head - base
+        se = diff.std(ddof=1) / np.sqrt(len(diff))
+        means.append(diff.mean())
+        ses.append(se)
+        lines.append(
+            f"| {code} | {len(diff)} | {base.mean():.2f} | {head.mean():.2f} | {diff.mean():+.3f} ({se:.3f}) |"
+        )
+    if not means:
+        return None
+    # Each set counts equally.
+    mean, se = np.mean(means), np.sqrt(np.sum(np.square(ses))) / len(ses)
+    lines.append(f"| **all sets, equal weight** | | | | **{mean:+.3f} ({se:.3f})** |")
+    return "\n".join(lines)
+
+
+def judged(runs):
+    """Whether the base graded every simulated deck of the head."""
+    sims = [
+        b["sim"]
+        for code, drafts in runs["base"].items()
+        for i, b in drafts.items()
+        if b.get("sim") and runs["head"][code][i].get("sim")
+    ]
+    return all("head_win" in s for s in sims)
+
+
+def report(runs):
+    parts = [
+        "## Picks",
+        pick_table(runs),
+        "## Event wins",
+        wins_table(runs),
+        "## Top-1 by set (all drafters)",
+        per_set_table(runs),
+    ]
+    sims = sim_table(runs)
+    if sims:
+        parts += [
+            "## Simulated drafts: Suggest Deck's deck as a win rate (%)",
+            "Each advisor drafts the drafter's packs itself (simulate.py), then the "
+            "deck score of Suggest Deck's first deck becomes an expected game win rate. "
+            + (
+                "The base's deck score grades both advisors' decks."
+                if judged(runs)
+                else "**Each advisor's own deck score grades its deck** (the base "
+                "replay had no `--judge`), so a head that changes the deck score or "
+                "its win-rate constants isn't comparable here."
+            ),
+            sims,
+        ]
+    return "\n\n".join(parts)
 
 
 def main(argv=None):

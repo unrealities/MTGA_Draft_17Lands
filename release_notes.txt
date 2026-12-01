@@ -1,3 +1,11 @@
+===================== RELEASE NOTES 4.34 =====================
+* JamesYouL2: [Deck Builder] Draft suggestions and Sealed Studio now price a splash separately from a full third color. Decks with up to two colors start at the baseline. A splash on one or two main colors costs 1.5 points plus 0.4 per splash spell copy, three main colors cost 3.3 points, and three main colors with a splash or four or more main colors cost 5.0 points. Estimated draft records use the refitted score (#286).
+* JamesYouL2: [Development] AdvisorReplay can rebuild 17Lands ratings with and without the sampled drafts' games, using copy-based counts to measure how much including those games changes the replay (#284).
+* JamesYouL2: [Development] AdvisorReplay can simulate complete drafts, letting each advisor pick its own cards and updating returning packs for those picks. A single base scorer grades both suggested decks from their cards and pool sizes, yielding estimated game win rates (#285).
+* JamesYouL2: [Bug] AdvisorReplay now groups historical player win rates in whole percentage points so values at skill bucket boundaries land in the intended groups (#287).
+* JamesYouL2: [Development] Replay and deck-fitting tools download public 17Lands dumps from data.17landscapes.com (#283).
+* unrealities: [Development] The release workflow can validate and build on a self-hosted macOS ARM64 runner when GitHub-hosted capacity is unavailable. Local jobs use isolated environments and the runner's preinstalled Python versions (#282).
+
 ===================== RELEASE NOTES 4.33 =====================
 * JamesYouL2: [Advisor] Pack 1 no longer penalizes off-color or off-color gold cards, including its late picks. Pair weighting and the on-lane bonus still apply; Pack 2 and Pack 3 castability and splash rules remain (#274).
 * JamesYouL2: [Advisor] Removed Curve Too Heavy (0.7x for expensive cards after four heavy drops) and Removal Saturated (0.8x after six removal spells). The creature, removal, fixing and early-play need bonuses remain. The on-lane bonus is now always 1.1x instead of rising to 1.3x for a short Pack 3 pool (#265, #266, #273).

@@ -27,6 +27,14 @@ on:
       salt:
         description: Any text; changes which drafts are sampled
         default: ""
+      holdout:
+        description: Also replay on ratings rebuilt from game data, with and without the replayed drafts
+        type: boolean
+        default: false
+      simulate:
+        description: Also let each advisor draft the packs itself and score the deck it builds (slower)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,12 +48,13 @@ env:
   HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
   DRAFTS: ${{ inputs.drafts || '3000' }}
   SALT: ${{ inputs.salt }}
+  SIMULATE: ${{ inputs.simulate && '--simulate' || '' }}
 
 jobs:
   replay:
     name: Replay ${{ matrix.set }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: ${{ (inputs.holdout || inputs.simulate) && 180 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -67,15 +76,30 @@ jobs:
       - name: Download the draft dump and the app's dataset
         run: |
           curl -fsSL --retry 3 -o dump.csv.gz \
-            "https://17lands-public.s3.amazonaws.com/analysis_data/draft_data/draft_data_public.$SET.PremierDraft.csv.gz"
+            "https://data.17landscapes.com/analysis_data/draft_data/draft_data_public.$SET.PremierDraft.csv.gz"
           curl -fsSL --retry 3 -o dataset.json.gz \
             "https://unrealities.github.io/MTGA_Draft_17Lands/${SET}_PremierDraft_All_Data.json.gz"
       - name: Sample drafts
         run: poetry run python Tools/AdvisorReplay/sample.py --dump dump.csv.gz --drafts "$DRAFTS" --salt "$SALT" --out drafts.json.gz
-      - name: Replay the base
-        run: poetry run python Tools/AdvisorReplay/replay.py --src base --drafts drafts.json.gz --dataset dataset.json.gz --set "$SET" --label base --out "results/$SET.base.json"
+      # The base goes second: with simulate, it also grades the decks this branch
+      # drafted (--judge), so one deck score grades both.
       - name: Replay this branch
-        run: poetry run python Tools/AdvisorReplay/replay.py --src . --drafts drafts.json.gz --dataset dataset.json.gz --set "$SET" --label head --out "results/$SET.head.json"
+        run: poetry run python Tools/AdvisorReplay/replay.py --src . --drafts drafts.json.gz --dataset dataset.json.gz --set "$SET" --label head --out "results/$SET.head.json" $SIMULATE
+      - name: Replay the base
+        run: poetry run python Tools/AdvisorReplay/replay.py --src base --drafts drafts.json.gz --dataset dataset.json.gz --set "$SET" --label base --out "results/$SET.base.json" $SIMULATE ${SIMULATE:+--judge "results/$SET.head.json"}
+      - name: Rebuild the ratings from the game data
+        if: inputs.holdout
+        run: |
+          curl -fsSL --retry 3 -o games.csv.gz \
+            "https://data.17landscapes.com/analysis_data/game_data/game_data_public.$SET.PremierDraft.csv.gz"
+          poetry run python Tools/AdvisorReplay/holdout.py --games games.csv.gz --drafts drafts.json.gz --dataset dataset.json.gz --rebuilt rebuilt.json.gz --heldout heldout.json.gz
+      - name: Replay on the rebuilt and held-out ratings
+        if: inputs.holdout
+        run: |
+          for ratings in rebuilt heldout; do
+            poetry run python Tools/AdvisorReplay/replay.py --src . --drafts drafts.json.gz --dataset "$ratings.json.gz" --set "$SET" --label head --out "results/$ratings/$SET.head.json" $SIMULATE
+            poetry run python Tools/AdvisorReplay/replay.py --src base --drafts drafts.json.gz --dataset "$ratings.json.gz" --set "$SET" --label base --out "results/$ratings/$SET.base.json" $SIMULATE ${SIMULATE:+--judge "results/$ratings/$SET.head.json"}
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: replay-${{ matrix.set }}
@@ -104,6 +128,14 @@ jobs:
             echo "# Advisor replay: base \`${BASE::7}\`, head \`${HEAD::7}\`"
             echo
             poetry run python Tools/AdvisorReplay/report.py results/*.json
+            for ratings in rebuilt heldout; do
+              if [ -d "results/$ratings" ]; then
+                echo
+                echo "# On the $ratings ratings"
+                echo
+                poetry run python Tools/AdvisorReplay/report.py results/$ratings/*.json
+              fi
+            done
           } | tee report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:

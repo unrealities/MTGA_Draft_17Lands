@@ -108,19 +108,20 @@ Evaluates the user's custom deck by running a **10,000-game Monte Carlo simulati
 
 The deck builder ranks its candidate builds by a deck score:
 
-`75 + 12 × card quality + 3.1 if two colors or fewer − 2.5 per missing fixing card − 10 per missing spell`
+`75 + 12 × card quality + color adjustment − 2.5 per missing fixing card − 10 per missing spell`
 
-- **Card quality** is the mean overall win rate of the deck's spells, in standard deviations from the format mean. A card's win rate in the deck's pair isn't used here: it also carries how the pair does as a whole. The builders still use it to choose cards within a pair.
+- **Card quality** is the mean overall win rate of the deck's spells, in standard deviations from the format mean. The scorer uses its rating fallback when overall data is missing. The builders also use pair win rates to choose cards within a pair.
+- **Color adjustment** is 0 for up to two colors with no splash, −1.5 plus another −0.4 per splash spell copy for up to two main colors with a splash, −3.3 for three main colors, and −5.0 for three main colors with a splash or at least four main colors. A spell counts once per copy if its card colors include any declared splash color. The splash terms appear together in the deck's score notes.
 - **Missing fixing:** for decks of 3+ colors, fixing cards short of one per color beyond the first.
 - **Missing spells:** spells short of a full deck for the pool size, less one.
 
-The weights were fit to about 915,000 17Lands Premier Draft decks over twenty sets, comparing players of similar skill (`Tools/DeckScoreFit`). Curve, evasion, tribal and supported-domain adjustments were worth about zero once card quality was counted, so the score leaves them out. In 4.33, the two-color weight changes from +3.5 to +3.1, the +3.2 supported-domain bonus is removed, and the score-to-record calibration is refitted with overall ratings. The missing-fixing weight is fit instead to which candidate builds drafters chose; see [the deck builder's suggestions before and after](logs/deck-builder-before-after.md).
+The weights were fit to about 915,000 17Lands Premier Draft decks over twenty sets, comparing players of similar skill (`Tools/DeckScoreFit`). Curve, evasion, tribal and supported-domain adjustments were worth about zero once card quality was counted, so the score leaves them out. Version 4.33 switched the fit to overall ratings and removed the supported-domain bonus. Version 4.34 uses decks of up to two colors as the baseline and refits the color adjustments and score-to-record calibration. The missing-fixing weight is fit instead to which candidate builds drafters chose; see [the deck builder's suggestions before and after](logs/deck-builder-before-after.md).
 
 Since 4.33, the Monte Carlo simulation's rates are shown with each build and don't change its score; color screw, mana screw and flood penalties are removed.
 
 Draft suggestions generate Consistent, splash and Domain / Soup candidates; the Tempo candidate is removed in 4.33. The best Safe Core is promoted to first place only when within six score points of the leader; otherwise it stays in score order. There is no longer a separate promotion to second place. Sealed Studio still generates its Aggro/Tempo shell using the quick curve builder.
 
-The **estimated record** (`[Est: 3.5 wins]`) is the expected number of wins for a deck of that score: in Premier Draft, an event that ends at 7 wins or 3 losses; in Traditional Draft, three best-of-three matches.
+The **estimated record** (`[Est: 3.5 wins]`) converts the score to game-win log odds using `0.1503 + 0.05048 × (score − 75)`. It then estimates wins in a Premier Draft event that ends at 7 wins or 3 losses, or in three best-of-three Traditional Draft matches.
 
 ### D. On-Demand AI Auto-Optimizer
 
@@ -148,7 +149,7 @@ Added in v4.15, the application includes a dedicated workspace for Sealed deckbu
 
 - **AI Shell Generator:** Because Sealed pools contain 90+ cards, it's difficult to find the correct lane manually. The AI evaluates the pool and generates the Top 3 mathematically optimal 40-card shells on demand:
   1. **Safe 2-Color:** The best 2-color pair, built from its strongest playables.
-  2. **Greedy Splash:** Automatically forces the best off-color Bomb into the deck, adding the pool's useful fixing lands.
+  2. **Greedy Splash:** Automatically forces the best off-color Bomb into the deck, adding the pool's useful fixing lands. Its score uses the same splash adjustment as draft suggestions.
   3. **Aggro/Tempo:** Filters the secondary best color pair through a strict CMC penalty to build a low-to-the-ground deck.
 - **Visual Deckbuilder:** A 1-to-1 recreation of the MTGA client's column-based (CMC sorted) drag-and-drop workspace, complete with real-time image caching via the `ThreadPoolExecutor`.
 
@@ -180,3 +181,9 @@ measures agreement with the colors drafters played, not the best possible colors
 It identified the pool-order discrepancy fixed in AdvisorReplay for 4.33.
 The live lane rule is unchanged; a stronger card-count yardstick in this
 experiment is not a shipped replacement.
+
+AdvisorReplay's holdout mode compares ratings rebuilt from the same game dump
+with and without the sampled drafts' games. Its draft simulation lets each
+advisor pick from the logged packs, models wheel swaps, and uses the base scorer
+to grade both resulting decks. The simulation reports estimated game win rates
+under those assumptions. See the [AdvisorReplay guide](../Tools/AdvisorReplay/README.md).
