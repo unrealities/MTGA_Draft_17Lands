@@ -82,7 +82,19 @@ The app parses Scryfall community tags to understand a card's functional role. T
 
 ---
 
-## 9. Interactive Deck Building & AI Optimization
+## 9. Value to the Deck
+
+The score also asks how much each card would add to the deck the pool can make.
+
+- **Deck value:** V(pool) is the deck score (section 10C) of the best of Suggest Deck's quick builds for the pool. These are the consistency, curve and greedy builds for each leading color pair, plus the soup build. Splash colors are priced as Suggest Deck prices them. A card's value to the deck is V(pool + card) − V(pool).
+- **Early picks:** Until the pool is full, it is padded with stand-in cards so the builds always have about 23 spells to choose from. There are `round(23 × (41 − cards taken) / 42)` of them: 22 at the first pick, none at the last. Each is a colorless 3-mana creature rated at the set's average GIH WR. Early on, a card adds value when it beats an average card and fits the pool's colors; the padding fades out as real cards replace it.
+- **Blend:** Each card's score moves by its value's z-score over the pack's distinct cards, times the standard deviation of the pack's scores (weight `1.0`). The advisor's ordering keeps its spread, and deck value can reorder cards whose scores are close. If every card adds the same value, scores are unchanged. A move of 5 points or more is named in the card's reasons, for example **Better for the deck (+7.4)**. Scores can now drop below 0.
+- **Evidence:** 17Lands ratings were split by draft into two halves. The advisor drafted 500 drafts per set in 19 sets on one half, and the other half judged its decks. Weight 1 raised the simulated decks' win rate by 0.8 points (46 standard errors). Rank regret, which measures how far below the advisor's top card the drafters' own picks fell, did not change.
+- **Cost:** About 0.25 s per pick on average (0.6 s at the 95th percentile). The value is computed once per pick and reused when the view refreshes.
+
+---
+
+## 10. Interactive Deck Building & AI Optimization
 
 ### A. Frank Karsten Mana Base Engine ("Auto-Lands")
 
@@ -133,7 +145,7 @@ The Auto-Optimize button tries one-card changes to the current deck in a backgro
 
 ---
 
-## 10. Post-Draft Analysis & Dashboard
+## 11. Post-Draft Analysis & Dashboard
 
 Transitions into a Post-Draft Recap tracking:
 
@@ -143,7 +155,7 @@ Transitions into a Post-Draft Recap tracking:
 
 ---
 
-## 11. Sealed Studio & Shell Generation
+## 12. Sealed Studio & Shell Generation
 
 Added in v4.15, the application includes a dedicated workspace for Sealed deckbuilding.
 
@@ -154,7 +166,7 @@ Added in v4.15, the application includes a dedicated workspace for Sealed deckbu
 - **Visual Deckbuilder:** A 1-to-1 recreation of the MTGA client's column-based (CMC sorted) drag-and-drop workspace, complete with real-time image caching via the `ThreadPoolExecutor`.
 
 
-## 12. Evidence and Historical Rating Models
+## 13. Evidence and Historical Rating Models
 
 The [six-rule experiment](../experiments/2026-11-03-rule-targets/RESULTS.md)
 adds creature, removal and early-play shortfall tests to the original three
