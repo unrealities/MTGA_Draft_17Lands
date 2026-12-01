@@ -2,7 +2,7 @@
 
 Magic: The Gathering Arena draft tool that utilizes 17Lands data.
 
-**Version 4.33:** The advisor stays open to off-color cards throughout Pack 1 and removes curve-heavy and removal-saturation penalties. Deck suggestions use overall card ratings and refitted scores. Auto Lands preserves trimmed nonbasic lands in the sideboard, and mana simulation includes decks larger than 40 cards. See the [release notes](release_notes.txt) for details.
+**Version 4.34.** Draft suggestions and Sealed Studio score a small splash separately from a full third color. Each spell copy in the splash adds a cost, and the estimated draft record uses the refitted score. See the [release notes](release_notes.txt) for details.
 
 **This application will automatically support new sets as soon as the sets are released on Arena _and_ the data is available on the [17Lands card ratings](https://www.17lands.com/card_ratings) page.**
 
@@ -104,7 +104,7 @@ The application is structured into a collapsible Live Dashboard and several func
 ### Application Tabs
 - **Datasets:** Manage, download, and update 17Lands card data locally. Type part of a set name in **SET** to filter the scrolling list, then select the set or press Enter to commit a unique match. Active sets appear first. Unknown or ambiguous text returns to the last valid selection. Provides detailed download summaries, including exactly how many MTGA cards were successfully matched with 17Lands telemetry data. Choose a **Time Period** (All Time, Latest Event, Last Week, etc.) to match 17Lands. Right-click an unwanted dataset and choose **Delete Dataset** to remove it and prevent automatic downloads from bringing it back. **Clear Inactive Datasets** removes all downloaded datasets except the active one and prevents them from returning on restart. Switch to another active dataset first if needed. **Restore Deleted Datasets** allows those datasets to sync again; manual downloads remain available. **Reset Dataset Cache** (formerly Clear Set History) deletes cached data and downloads fresh copies on restart while preserving deletion and cleanup exclusions.
 - **Card Pool:** View the cards you have drafted. Features a **"Switch to Visual View"** button to stack your cards into mana curve columns exactly like MTG Arena does.
-- **Deck Builder:** A fully interactive deck construction environment combining Auto-Generation and manual Custom building. Features a 1-click **Auto-Lands** button, a sleek basics toolbar, and live deck size validation.
+- **Deck Builder:** A fully interactive deck construction environment combining Auto-Generation and manual Custom building. Suggested builds use overall card ratings and score splashes by the number of splash spell copies. The custom builder includes **Auto Lands**, a basics toolbar, and live deck size validation.
 - **Comparisons:** Search and add multiple cards to directly compare their stats side-by-side.
 - **Tier Lists:** Import and manage custom tier lists from the 17Lands API.
 
@@ -212,7 +212,10 @@ The [card-rating experiment](experiments/2026-11-03-rating-parts/RESULTS.md)
 compares held-out deck predictions, and the
 [pair-parts experiment](experiments/2026-11-08-pair-parts/RESULTS.md)
 separates pair strength from card fit. The [AdvisorReplay tools](Tools/AdvisorReplay/README.md)
-also measure lane accuracy and preserve pick order when reconstructing pools.
+measure lane accuracy, preserve pick order when reconstructing pools, and can
+replay drafts on ratings rebuilt without those drafts' games. An optional
+simulation lets each advisor pick its own cards and grades both resulting decks
+with the same deck scorer.
 See the [lane-accuracy results](experiments/2026-11-15-lane-accuracy/RESULTS.md)
 and [joint-removal replay](experiments/2026-11-15-joint-removals/RESULTS.md)
 for evidence and limitations. These observational results do not establish the
@@ -254,13 +257,15 @@ Before releasing, run **Build & Publish Release** on the release branch with
 **publish disabled** (the default). This runs all nine Python combinations,
 JavaScript tests, dependency audits, and builds and smoke-tests the three platform
 packages without publishing. The same checks gate automatic publication after
-merging to `main` or `master`.
+merging to `main` or `master`. If GitHub-hosted macOS runners are unavailable,
+use the workflow's `local_macos` option with a registered macOS ARM64 runner
+labeled `mtga-release` and preinstalled Python 3.12, 3.13 and 3.14 in the runner
+tool cache. To recover publication after merge, dispatch the workflow on the
+merged branch with both `local_macos` and `publish` enabled.
 
 ### Automated Releases & Version Management
 
-This project uses a fully automated CI/CD pipeline via GitHub Actions. Creating a new public release is entirely frictionless.
-
-The pipeline triggers **automatically whenever code is merged into the `master` or `main` branch.** It reads the version number from `src/constants.py` and `pyproject.toml`, generates the git tag, builds the macOS/Linux/Windows executables, and publishes them to the Releases page.
+GitHub Actions runs the release workflow on pushes to `main` or `master`. It derives the tag from `APPLICATION_VERSION` in `src/constants.py`, uses the top entry in `release_notes.txt` for the release body, and publishes the macOS, Linux, and Windows packages with their SHA-256 hashes.
 
 **The Workflow:**
 
