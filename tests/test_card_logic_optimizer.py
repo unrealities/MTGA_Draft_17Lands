@@ -204,3 +204,13 @@ def test_optimize_deck_rejects_invalid_deck_sizes():
 
     assert final_stats is None
     assert final_deck == deck
+
+
+@patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
+def test_optimization_only_compares_known_win_rates(mock_sim, base_deck_and_sb):
+    deck, sb = base_deck_and_sb
+    deck[-1]["deck_colors"] = {"All Decks": {"gihwr": None}}
+    sb[0]["deck_colors"] = {"G": {"gihwr": "0.0"}, "All Decks": {"gihwr": 61}}
+    new_deck, _, _, _ = optimize_deck(deck, sb, "G", ["G"])
+    assert deck[-1] in new_deck
+    assert any(c["name"] == sb[0]["name"] for c in new_deck)

@@ -32,7 +32,7 @@ PICK_COLUMNS = [
 
 
 def load(paths):
-    """{label: {set: {draft_id: draft}}}, keeping only drafts both labels replayed."""
+    """{label: {set: {draft_id: draft}}}, with common drafts and scored picks."""
     runs = {label: defaultdict(dict) for label in LABELS}
     for path in paths:
         with open(path, encoding="utf-8") as f:
@@ -43,6 +43,14 @@ def load(paths):
         both = runs["base"][code].keys() & runs["head"][code].keys()
         for label in LABELS:
             runs[label][code] = {i: runs[label][code][i] for i in sorted(both)}
+        for draft_id in both:
+            base = runs["base"][code][draft_id]
+            head = runs["head"][code][draft_id]
+            shared = {tuple(p[:2]) for p in base["picks"]}.intersection(
+                tuple(p[:2]) for p in head["picks"]
+            )
+            for draft in (base, head):
+                draft["picks"] = [p for p in draft["picks"] if tuple(p[:2]) in shared]
     return runs
 
 
@@ -117,8 +125,15 @@ def controls(drafts, sets):
 
 def wins_slope(x, wins, ctrl):
     """Δevent wins per +1 SD of x, controlling for ctrl's columns (least squares)."""
-    X = np.column_stack([x / (x.std() or 1.0), ctrl])
-    return np.linalg.lstsq(X, wins, rcond=None)[0][0]
+    if np.ptp(x) == 0:
+        return np.nan
+    scaled = (x - x.mean()) / x.std()
+    # Only variation that remains after controlling for set and player can
+    # identify a slope. A constant missed-top rate has no effect to estimate.
+    residual = scaled - ctrl @ np.linalg.lstsq(ctrl, scaled, rcond=None)[0]
+    if np.allclose(residual, 0):
+        return np.nan
+    return (residual @ (wins - wins.mean())) / (residual @ residual)
 
 
 def within_set(values, sets):
@@ -127,7 +142,8 @@ def within_set(values, sets):
     for code in set(sets):
         idx = [i for i, s in enumerate(sets) if s == code]
         v = values[idx]
-        out[idx] = (v - v.mean()) / (v.std() or 1.0)
+        if np.ptp(v) > 0:
+            out[idx] = (v - v.mean()) / v.std()
     return out
 
 
@@ -145,7 +161,10 @@ def _cell(pair):
 
 
 def pick_table(runs):
-    base, head = flat(runs, "base"), flat(runs, "head")
+    base = [d for d in flat(runs, "base") if d["picks"]]
+    head = [d for d in flat(runs, "head") if d["picks"]]
+    if not base:
+        return "No picks scored by both advisors."
     rows = [("base", base, 2), ("head", head, 2), ("highest GIH WR", head, 4)]
     lines = [
         "Cells are top-1 % / top-3 %: how often the card the drafter took was the "
@@ -181,7 +200,9 @@ def wins_table(runs):
     keep = [
         i
         for i, (b, h) in enumerate(zip(base, head))
-        if is_complete(b) and b["picks"] and h["picks"] and b["deck_score"] is not None
+        if is_complete(b) and b["picks"] and h["picks"]
+        and b["deck_score"] is not None and h["deck_score"] is not None
+        and b["pool_gihwr"] is not None
     ]
     if len(keep) < 100:
         return "Fewer than 100 complete events; no win statistics."
@@ -218,12 +239,19 @@ def wins_table(runs):
     def slope(name, idx=slice(None)):
         return wins_slope(columns[name][idx], wins[idx], ctrl[idx])
 
+    def estimate(value):
+        return f"{value:+.3f}" if np.isfinite(value) else "–"
+
     def row(title, what, better):
         b, h = slope(f"{what}: base"), slope(f"{what}: head")
-        se = bootstrap(
-            lambda i: slope(f"{what}: head", i) - slope(f"{what}: base", i), len(wins)
-        )
-        return f"| {title} | {b:+.3f} | {h:+.3f} | **{h - b:+.3f}** ({se:.3f}) | {better} |"
+        delta = "–"
+        if np.isfinite(b) and np.isfinite(h):
+            se = bootstrap(
+                lambda i: slope(f"{what}: head", i) - slope(f"{what}: base", i), len(wins)
+            )
+            precision = f"{se:.3f}" if np.isfinite(se) else "–"
+            delta = f"**{h - b:+.3f}** ({precision})"
+        return f"| {title} | {estimate(b)} | {estimate(h)} | {delta} | {better} |"
 
     return "\n".join(
         [
@@ -249,7 +277,7 @@ def wins_table(runs):
                 "more negative",
             ),
             row("final pool's deck score (within set)", "deck score", "more positive"),
-            f"| pool GIH WR, a yardstick (within set) | {slope('pool GIH WR'):+.3f} | | | |",
+            f"| pool GIH WR, a yardstick (within set) | {estimate(slope('pool GIH WR'))} | | | |",
         ]
     )
 

@@ -96,26 +96,32 @@ class TestCustomDeckPanel:
         assert any("Deck must have 40 cards to analyze" in text for text in labels)
 
     @pytest.mark.parametrize(
-        "strict_colors,expected_key",
-        [(["U", "W"], "WU"), (["G", "U"], "UG"), (["R", "W", "B"], "WR")],
+        "colors,expected_key",
+        [(["U", "W"], "WU"), (["G", "U"], "UG"), (["R", "G", "W"], "RG")],
     )
     def test_auto_optimize_passes_wubrg_archetype_key(
-        self, root, strict_colors, expected_key
+        self, colors, expected_key
     ):
         """The optimizer looks up deck_colors[archetype_key]; the key must be
         WUBRG-ordered like the dataset, not alphabetical (issue #203)."""
-        panel = CustomDeckPanel(root, MagicMock(), Configuration(), MagicMock())
-        panel.deck_list = [{"name": "Spell", "count": 40, "types": ["Creature"]}]
+        panel = MagicMock()
+        panel.deck_list = [
+            {"name": color, "count": count, "types": ["Creature"], "mana_cost": "{" + color + "}"}
+            for color, count in zip(colors, [12, 10, 1])
+        ]
+        panel.deck_list.append({
+            "name": "Land", "types": ["Land"],
+            "count": 40 - sum(c["count"] for c in panel.deck_list),
+        })
         panel.sb_list = []
 
         with patch(
-            "src.card_logic.get_strict_colors", return_value=strict_colors
-        ), patch(
-            "src.card_logic.optimize_deck", return_value=(None, None, None, "")
+            "src.card_logic.optimize_deck", return_value=(panel.deck_list, [], {}, "")
         ) as mock_opt:
-            panel._run_auto_optimize_task()
+            CustomDeckPanel._run_auto_optimize_task(panel)
 
         assert mock_opt.call_args[0][2] == expected_key
+        assert set(mock_opt.call_args[0][3]) == set(colors)
 
     def test_auto_lands_empty_spells(self, root):
         """Verify Auto-lands does not divide by zero if deck has 0 spells."""

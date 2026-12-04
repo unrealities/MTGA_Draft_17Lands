@@ -193,7 +193,7 @@ def deck_features(
         overall = float(stats.get("gihwr") or 0.0)
         if overall > 30.0:
             return overall
-        return get_card_rating(card, [arch_key], metrics)
+        return get_card_rating(card, [arch_key], metrics, tier_data)
 
     valid_ratings = [
         r for c in spells for _ in range(c.get("count", 1)) if (r := rating(c)) > 0.0

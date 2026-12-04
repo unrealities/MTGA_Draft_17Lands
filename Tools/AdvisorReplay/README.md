@@ -26,7 +26,14 @@ to the app that breaks the harness fails there.
   - *deck score*: the app's score for the best quick build of the final pool.
     More positive is better. Pool GIH WR is shown as a yardstick.
 
-  Each is per +1 SD of the draft's mean and controls for set, games played, and the drafter's
+  In 4.35 the report pairs picks by set, draft, pack and pick number. A pick
+  contributes only when both advisors scored it. Rank counts distinct card
+  names in the replay's recommendation order, with tied scores retaining that
+  order. The win slopes use completed events with pool scores from both runs.
+  A dash marks a slope or comparison the data cannot estimate, for example
+  when every drafter has the same missed-top rate.
+
+  Each slope is per +1 SD of its measure and controls for set, games played, and the drafter's
   historical game win rate. Skill is grouped in four-percentage-point buckets
   starting at 30%, with 74% and above in the top bucket. The report computes
   those boundaries in whole percentage points.
@@ -37,8 +44,8 @@ to the app that breaks the harness fails there.
   missed top read only the order. A learned pick model once read 4.2 SEs worse
   than main on regret but no worse on rank regret (0.5 SEs better) or missed top
   (1.9 SEs better), and giving its order main's score gaps took the whole
-  regret difference away. A head that's worse on regret alone has spaced its
-  scores differently; worse on all three, it orders the cards worse.
+  regret difference away. A change in regret alone can reflect different score
+  spacing. Rank regret and missed top help check whether ordering changed too.
 - **Head minus base** for each, with a paired bootstrap standard error. Treat a
   difference smaller than about two SEs as no difference.
 

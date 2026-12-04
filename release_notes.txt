@@ -1,3 +1,9 @@
+===================== RELEASE NOTES 4.35 =====================
+* JamesYouL2: [Deck Builder] Auto-Optimize Deck makes one Power Up swap when an eligible sideboard spell has a higher games-in-hand win rate than a main-deck spell. The resulting 40-card deck is simulated over 10,000 games (#291).
+* unrealities: [Deck Builder] Splash decks select the ratings table using the two colors with the most mana symbols across all spell copies. A missing pair rating falls back to All Decks, and a swap requires known ratings for both cards.
+* JamesYouL2: [Development] AdvisorReplay reports rank regret and missed-top rate alongside score-based regret (#290). Comparisons use picks scored by both advisors, and the report marks slopes with insufficient variation as unavailable.
+* JamesYouL2: [Development] Added a deck-value helper that measures the change in a pool's best quick-build score from picking one card (#292). It counts stacked copies and uses supplied tier grades when win-rate data is missing. Live pick recommendations continue to use the existing score.
+
 ===================== RELEASE NOTES 4.34 =====================
 * JamesYouL2: [Deck Builder] Draft suggestions and Sealed Studio now price a splash separately from a full third color. Decks with up to two colors start at the baseline. A splash on one or two main colors costs 1.5 points plus 0.4 per splash spell copy, three main colors cost 3.3 points, and three main colors with a splash or four or more main colors cost 5.0 points. Estimated draft records use the refitted score (#286).
 * JamesYouL2: [Development] AdvisorReplay can rebuild 17Lands ratings with and without the sampled drafts' games, using copy-based counts to measure how much including those games changes the replay (#284).
