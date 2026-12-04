@@ -1,0 +1,99 @@
+"""
+src/advisor/deck_value.py
+Value to the deck: how much a card would add to the best deck its pool can build.
+
+V(pool) is the deck score of the best of the app's quick builds of the pool
+(consistency, curve and greedy in each of identify_top_pairs' color pairs, plus
+the soup), each scored as Suggest Deck scores its decks (score_build).
+
+A pool partway through the draft is short of a deck, and the deck score charges
+for missing spells only below a count scaled to the pool's size. Built as it is,
+an early pool would lose value from any good card rated below its current mean.
+So the pool is padded first with average filler cards: colorless 3-mana
+creatures rated at the set's mean GIH WR. There are 23 at the first pick, fading
+to none by the last, so early picks come down to a card's quality and how it
+fits a color pair, and later ones to what the real pool can build.
+
+The deck-value experiments (fork branch exp/deck-value,
+experiments/2026-11-22-deck-value) found that this value, blended into the
+advisor's score, drafts decks the deck score rates higher, on card ratings that
+didn't see the drafts it was judged on, without picking worse cards by rank.
+"""
+
+from src.advisor.deck_builder import (
+    build_variant_consistency,
+    build_variant_curve,
+    build_variant_greedy,
+    build_variant_soup,
+    score_build,
+)
+from src.advisor.deck_scorer import identify_top_pairs
+
+# A full draft's picks and a deck's spells, as the deck score counts them.
+PICKS = 42
+DECK_SPELLS = 23
+FILLER_CMC = 3
+FILLER_GIHWR_FALLBACK = 54.0
+
+
+def filler_count(pool_size):
+    """Fillers to pad a pool of pool_size cards with, before its next pick."""
+    return max(0, round(DECK_SPELLS * (PICKS - 1 - pool_size) / PICKS))
+
+
+def make_fillers(count, metrics):
+    """count average cards that fit any deck: colorless 3-mana creatures."""
+    mean, _ = metrics.get_metrics("All Decks", "gihwr") if metrics else (0.0, 0.0)
+    gihwr = mean or FILLER_GIHWR_FALLBACK
+    return [
+        {
+            "name": f"Deck Value Filler {i + 1}",
+            "types": ["Creature"],
+            "colors": [],
+            "mana_cost": "{3}",
+            "cmc": FILLER_CMC,
+            "tags": [],
+            "deck_colors": {"All Decks": {"gihwr": gihwr}},
+        }
+        for i in range(count)
+    ]
+
+
+def pool_value(pool, metrics, fillers=(), tier_data=None):
+    """V: the best deck score among the quick builds of pool plus fillers."""
+    full = list(pool) + list(fillers)
+    builds = []
+    for pair in identify_top_pairs(full, metrics, tier_data):
+        builds.append((build_variant_consistency(full, pair, metrics), pair, ()))
+        builds.append((build_variant_curve(full, pair, metrics), pair, ()))
+        deck, splash = build_variant_greedy(full, pair, metrics)
+        if splash:
+            builds.append((deck, pair + [splash], (splash,)))
+        else:
+            builds.append((deck, pair, ()))
+    deck, colors = build_variant_soup(full, metrics, tier_data)
+    builds.append((deck, colors[:3] if colors else ["All Decks"], ()))
+    return max(
+        (
+            score_build(deck, colors, len(full), metrics, splash, tier_data)[0]
+            for deck, colors, splash in builds
+            if deck
+        ),
+        default=0.0,
+    )
+
+
+def marginal_values(pack, pool, metrics, tier_data=None):
+    """{card name: V(pool + card) - V(pool)} for each distinct card in pack.
+
+    pool is the cards taken so far. Both values use the same fillers, so the
+    differences rank the pack's cards by what each adds to the pool's best deck."""
+    fillers = make_fillers(filler_count(len(pool)), metrics)
+    base = pool_value(pool, metrics, fillers, tier_data)
+    values = {}
+    for card in pack:
+        name = card.get("name", "")
+        if name and name not in values:
+            with_card = pool_value(list(pool) + [card], metrics, fillers, tier_data)
+            values[name] = with_card - base
+    return values
