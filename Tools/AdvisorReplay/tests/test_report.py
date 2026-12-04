@@ -54,13 +54,56 @@ def test_wins_table_finds_the_better_advisor():
     assert float(head) > 1 and float(diff.split("**")[1]) > 0
 
 
+def test_wins_table_reads_rank_and_missed_top():
+    out = runs()
+    rng = np.random.default_rng(1)
+    # Drafters who stray from head take cards it ranks lower, and miss its top
+    # card; base's ranks are noise.
+    for d in out["head"]["FRA"].values():
+        stray = d["picks"][0][3]
+        d["picks"] = [[1, 1, int(3 * stray), stray, 0], [2, 5, int(stray > 0.5), stray, 1]]
+    for d in out["base"]["FRA"].values():
+        d["picks"] = [[*p[:2], int(rng.integers(0, 3)), *p[3:]] for p in d["picks"]]
+    lines = report.wins_table(out).splitlines()
+    for start in ("| rank regret", "| missed top"):
+        line = next(line for line in lines if line.startswith(start))
+        _, _, base, head, diff, _, _ = line.split("|")
+        assert float(head) < -1 and abs(float(base)) < 0.3
+        assert float(diff.split("**")[1]) < -1
+
+
 def test_needs_enough_complete_events():
     assert report.wins_table(runs(n=50)).startswith("Fewer than 100")
+
+
+def test_constant_nonzero_rank_has_no_event_win_slope():
+    data = runs(n=100)
+    table = report.wins_table(data)
+    for label in ("rank regret", "missed top"):
+        row = next(line for line in table.splitlines() if line.startswith(f"| {label}"))
+        assert row.split("|")[2:5] == [" – ", " – ", " – "]
+
+
+def test_incomplete_head_pool_score_is_excluded():
+    data = runs(n=100)
+    data["head"]["FRA"]["d0"]["deck_score"] = None
+    assert report.wins_table(data).startswith("Fewer than 100")
+
+
+def test_win_slope_uses_only_variation_within_the_controls():
+    group = np.repeat([0.0, 1.0], 4)
+    ctrl = np.column_stack([np.ones(len(group)), group])
+    x = 10 * group + np.tile([0, 1, 2, 3], 2)
+    wins = 1 + 2 * x - 15 * group
+    np.testing.assert_allclose(report.wins_slope(x, wins, ctrl), 2 * x.std())
+    assert np.isnan(report.wins_slope(group, wins, ctrl))
 
 
 def test_load_pairs_drafts(tmp_path):
     data = runs(n=5)
     del data["head"]["FRA"]["d0"]
+    data["base"]["FRA"]["d1"]["picks"].pop(0)
+    data["head"]["FRA"]["d2"]["picks"] = []
     for label in report.LABELS:
         drafts = list(data[label]["FRA"].values())
         (tmp_path / f"{label}.json").write_text(
@@ -72,7 +115,17 @@ def test_load_pairs_drafts(tmp_path):
         == list(loaded["head"]["FRA"])
         == ["d1", "d2", "d3", "d4"]
     )
+    for label in report.LABELS:
+        assert [p[:2] for p in loaded[label]["FRA"]["d1"]["picks"]] == [[2, 5]]
+        assert loaded[label]["FRA"]["d2"]["picks"] == []
     assert report.report(loaded).startswith("## Picks")
+
+
+def test_pick_table_without_shared_picks():
+    data = runs(n=1)
+    for label in report.LABELS:
+        data[label]["FRA"]["d0"]["picks"] = []
+    assert "No picks scored by both" in report.pick_table(data)
 
 
 def test_sim_table_only_with_simulated_drafts():

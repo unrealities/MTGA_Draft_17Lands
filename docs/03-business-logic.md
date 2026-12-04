@@ -103,7 +103,7 @@ Users can click a single button to perfectly balance their lands using Pro-Tour 
 - **Pip Volume Calculation:** Counts the exact number of specific colored mana symbols.
 - **Universal Fixer Detection:** Explicitly identifies Treasure-makers, Fetchlands, and "Any Color" dorks.
 - **Hybrid Mana Resolution:** Pays hybrid mana (e.g., `{W/U}`) with a color the deck already plays; `{2/U}` and `{U/P}` never force a color. Castability, splash checks, mana allocation and deck labels share these rules; see [hybrid-mana.md](hybrid-mana.md).
-- **Allocation (4.33):** Auto Lands uses the pip-based mana allocation rule directly, without simulating land permutations. It fills `max(0, 40 − spell copies)` land slots, retains nonbasics that fit, moves trimmed nonbasic copies to the sideboard, and replaces the basics. Auto-Optimize is a separate simulation-based action.
+- **Allocation (4.33):** Auto Lands uses the pip-based mana allocation rule directly, without simulating land permutations. It fills `max(0, 40 − spell copies)` land slots, retains nonbasics that fit, moves trimmed nonbasic copies to the sideboard, and replaces the basics.
 - **Splash Starvation Protection:** Strictly caps basic land allocations for splash colors to prevent main-color starvation.
 
 ### B. Monte Carlo Simulation
@@ -135,13 +135,15 @@ Draft suggestions generate Consistent, splash and Domain / Soup candidates; the 
 
 The **estimated record** (`[Est: 3.5 wins]`) converts the score to game-win log odds using `0.1503 + 0.05048 × (score − 75)`. It then estimates wins in a Premier Draft event that ends at 7 wins or 3 losses, or in three best-of-three Traditional Draft matches.
 
+Version 4.35 adds a deck-value helper for advisor development. For each distinct card in a pack, it measures how much adding one copy changes the pool's best quick-build score. It tries consistency, curve, splash and soup builds. Early pools receive colorless three-mana creatures rated at the set mean, starting with 22 before the first pick and reaching zero by the last. Both sides of a comparison use the same fillers. Stacked pool entries contribute every copy, and a supplied tier list can rate a card that lacks win-rate data. Live draft picks blend it into the advisor score (section 9).
+
 ### D. On-Demand AI Auto-Optimizer
 
-The Auto-Optimize button tries one-card changes to the current deck in a background task.
+The Auto-Optimize button makes one swap, **Power Up**, in a background task.
 
-- It generates variations: **Play 18 Lands** (one more land), **Play 16 Lands** (one land fewer), **Curve Lower**, **Power Up**, **Fix Mana Base** (swapping a colorless utility land for a basic) and **Optimize Mana** (one basic swapped for another).
-- It simulates 500 games for each variation, one after another, then 10,000 for the one it picks.
-- It picks the variation that maximizes `cast_t2/t3/t4` + `curve_out`, less penalties for `mulligans`, `color_screw`, `mana_screw` and `flood`.
+- The two colors with the most mana symbols among the deck's spell copies determine the GIH win-rate table. Equal pip counts follow WUBRG order. Sideboard spells may use any active spell color, including a splash. Each spell uses its pair rating when available, then its All Decks rating. The lowest-rated main-deck spell and the highest-rated eligible sideboard spell exchange one copy only when both have data and the incoming rate is higher.
+- No simulation chooses the swap. The resulting deck is simulated over 10,000 games for display.
+- Through 4.34 the button simulated up to six kinds of one-card change (Power Up, Curve Lower, 16 or 18 lands, Fix Mana Base, Optimize Mana) over 500 games each and kept the best by a weighted fitness. On 346,299 17Lands decks from 19 sets, always making the Power Up swap raised the deck score by 0.75 win rate points [0.70, 0.79] more than that. A rerun on 345,704 fresh decks repeated it with the guard: +0.75 [0.71, 0.80] over the old button. The guard blocks a swap in 0.84% of decks; on those the plain swap lowered the score by 0.16 on average. A second rerun on 4.34's deck score (with the splash price), 208,567 more fresh decks from 14 sets, gave +0.72 [0.68, 0.77]; the guard blocked 0.95% of swaps, which lowered the score by 0.17 on average. The deck score can't price lands, so the land swaps that were dropped are unjudged; Auto Lands handles the mana base.
 
 ---
 

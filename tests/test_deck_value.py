@@ -119,3 +119,25 @@ def test_marginal_values_at_the_last_pick_use_no_fillers(metrics):
 
 def test_marginal_values_of_an_empty_pack(metrics):
     assert marginal_values([], pool_of(["W"], 3), metrics) == {}
+
+
+def test_stacks_match_single_copies_and_a_pick_adds_one(metrics):
+    green = card("Elf", ["G"], 56.0)
+    bomb = card("Rare", ["G"], 62.0)
+    singles = [green] * 23
+    stack = [{**green, "count": 23}]
+    assert pool_value(stack + [bomb], metrics) == pytest.approx(
+        pool_value(singles + [bomb], metrics)
+    )
+    assert marginal_values([{**bomb, "count": 2}], stack, metrics) == pytest.approx(
+        marginal_values([bomb], singles, metrics)
+    )
+
+
+def test_tier_grade_contributes_to_deck_value_when_card_lacks_data(metrics):
+    pool = pool_of(["G"], 23, 55.0)
+    rare = card("New Rare", ["G"], 0.0)
+    tier = MagicMock()
+    tier.ratings = {"New Rare": MagicMock(rating="A+")}
+    values = marginal_values([rare], pool, metrics, {"expert": tier})
+    assert values["New Rare"] > 0

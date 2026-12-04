@@ -10,7 +10,7 @@ A pool partway through the draft is short of a deck, and the deck score charges
 for missing spells only below a count scaled to the pool's size. Built as it is,
 an early pool would lose value from any good card rated below its current mean.
 So the pool is padded first with average filler cards: colorless 3-mana
-creatures rated at the set's mean GIH WR. There are 23 at the first pick, fading
+creatures rated at the set's mean GIH WR. There are 22 at the first pick, fading
 to none by the last, so early picks come down to a card's quality and how it
 fits a color pair, and later ones to what the real pool can build.
 
@@ -61,12 +61,27 @@ def make_fillers(count, metrics):
 
 def pool_value(pool, metrics, fillers=(), tier_data=None):
     """V: the best deck score among the quick builds of pool plus fillers."""
-    full = list(pool) + list(fillers)
+    return _best_score(_single_copies(pool) + _single_copies(fillers), metrics, tier_data)
+
+
+def _single_copies(cards):
+    """Quick builders take one entry per available copy."""
+    copies = []
+    for card in cards:
+        count = card.get("count", 1)
+        if count == 1:
+            copies.append(card)
+        elif count > 1:
+            copies.extend([{**card, "count": 1}] * count)
+    return copies
+
+
+def _best_score(full, metrics, tier_data):
     builds = []
     for pair in identify_top_pairs(full, metrics, tier_data):
-        builds.append((build_variant_consistency(full, pair, metrics), pair, ()))
-        builds.append((build_variant_curve(full, pair, metrics), pair, ()))
-        deck, splash = build_variant_greedy(full, pair, metrics)
+        builds.append((build_variant_consistency(full, pair, metrics, tier_data), pair, ()))
+        builds.append((build_variant_curve(full, pair, metrics, tier_data), pair, ()))
+        deck, splash = build_variant_greedy(full, pair, metrics, tier_data)
         if splash:
             builds.append((deck, pair + [splash], (splash,)))
         else:
@@ -88,12 +103,18 @@ def marginal_values(pack, pool, metrics, tier_data=None):
 
     pool is the cards taken so far. Both values use the same fillers, so the
     differences rank the pack's cards by what each adds to the pool's best deck."""
-    fillers = make_fillers(filler_count(len(pool)), metrics)
-    base = pool_value(pool, metrics, fillers, tier_data)
-    values = {}
+    candidates = {}
     for card in pack:
         name = card.get("name", "")
-        if name and name not in values:
-            with_card = pool_value(list(pool) + [card], metrics, fillers, tier_data)
-            values[name] = with_card - base
-    return values
+        if name and card.get("count", 1) > 0 and name not in candidates:
+            candidates[name] = {**card, "count": 1}
+    if not candidates:
+        return {}
+
+    copies = _single_copies(pool)
+    fillers = make_fillers(filler_count(len(copies)), metrics)
+    base = _best_score(copies + fillers, metrics, tier_data)
+    return {
+        name: _best_score(copies + [card] + fillers, metrics, tier_data) - base
+        for name, card in candidates.items()
+    }
