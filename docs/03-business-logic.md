@@ -123,11 +123,13 @@ Draft suggestions generate Consistent, splash and Domain / Soup candidates; the 
 
 The **estimated record** (`[Est: 3.5 wins]`) converts the score to game-win log odds using `0.1503 + 0.05048 × (score − 75)`. It then estimates wins in a Premier Draft event that ends at 7 wins or 3 losses, or in three best-of-three Traditional Draft matches.
 
+Version 4.35 adds a deck-value helper for advisor development. For each distinct card in a pack, it measures how much adding one copy changes the pool's best quick-build score. It tries consistency, curve, splash and soup builds. Early pools receive colorless three-mana creatures rated at the set mean, starting with 22 before the first pick and reaching zero by the last. Both sides of a comparison use the same fillers. Stacked pool entries contribute every copy, and a supplied tier list can rate a card that lacks win-rate data. Live draft picks continue to use the existing advisor score.
+
 ### D. On-Demand AI Auto-Optimizer
 
 The Auto-Optimize button makes one swap, **Power Up**, in a background task.
 
-- The deck's lowest-rated spell goes to the sideboard and the highest-rated sideboard spell the deck can cast comes in, both rated by the color pair's GIH win rate (All Decks when the pair has none). The swap is made only if the incoming spell rates strictly higher; otherwise the deck is unchanged.
+- The two colors with the most mana symbols among the deck's spell copies determine the GIH win-rate table. Equal pip counts follow WUBRG order. Sideboard spells may use any active spell color, including a splash. Each spell uses its pair rating when available, then its All Decks rating. The lowest-rated main-deck spell and the highest-rated eligible sideboard spell exchange one copy only when both have data and the incoming rate is higher.
 - No simulation chooses the swap. The resulting deck is simulated over 10,000 games for display.
 - Through 4.34 the button simulated up to six kinds of one-card change (Power Up, Curve Lower, 16 or 18 lands, Fix Mana Base, Optimize Mana) over 500 games each and kept the best by a weighted fitness. On 346,299 17Lands decks from 19 sets, always making the Power Up swap raised the deck score by 0.75 win rate points [0.70, 0.79] more than that. A rerun on 345,704 fresh decks repeated it with the guard: +0.75 [0.71, 0.80] over the old button. The guard blocks a swap in 0.84% of decks; on those the plain swap lowered the score by 0.16 on average. A second rerun on 4.34's deck score (with the splash price), 208,567 more fresh decks from 14 sets, gave +0.72 [0.68, 0.77]; the guard blocked 0.95% of swaps, which lowered the score by 0.17 on average. The deck score can't price lands, so the land swaps that were dropped are unjudged; Auto Lands handles the mana base.
 

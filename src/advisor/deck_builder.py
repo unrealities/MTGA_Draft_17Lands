@@ -143,8 +143,8 @@ def _swap_one(deck, sb, out_card, in_card):
 
 def optimize_deck(base_deck, base_sb, archetype_key, colors):
     """Auto-Optimize: swap the deck's lowest-rated spell for the highest-rated
-    sideboard spell it can cast ("Power Up"), if that spell rates strictly
-    higher. Ratings are the archetype's GIH win rate, All Decks as fallback.
+    sideboard spell in its colors ("Power Up"), if that spell rates strictly
+    higher. Use known GIH win rates, falling back from archetype to All Decks.
     No simulation chooses the swap; the result is simulated for display.
     """
     total_cards = sum(c.get("count", 1) for c in base_deck)
@@ -164,12 +164,11 @@ def optimize_deck(base_deck, base_sb, archetype_key, colors):
     ]
 
     def get_wr(c):
-        return float(
-            c.get("deck_colors", {}).get(archetype_key, {}).get("gihwr")
-            or c.get("deck_colors", {}).get("All Decks", {}).get("gihwr", 0.0)
-        )
+        ratings = c.get("deck_colors", {})
+        pair_wr = float(ratings.get(archetype_key, {}).get("gihwr") or 0)
+        return pair_wr or float(ratings.get("All Decks", {}).get("gihwr") or 0)
 
-    worst_spell = min(spells, key=get_wr) if spells else None
+    worst_spell = min((c for c in spells if get_wr(c) > 0), key=get_wr, default=None)
     best_sb_spell = max(sb_spells, key=get_wr) if sb_spells else None
 
     if (
@@ -180,9 +179,12 @@ def optimize_deck(base_deck, base_sb, archetype_key, colors):
     ):
         final_deck, final_sb = _swap_one(base_deck, base_sb, worst_spell, best_sb_spell)
         note = f"Optimized: Power Up (-{worst_spell['name']}, +{best_sb_spell['name']})"
-    else:
+    elif worst_spell:
         final_deck, final_sb = base_deck, base_sb
         note = "Optimized: no castable sideboard spell rates higher than your weakest"
+    else:
+        final_deck, final_sb = base_deck, base_sb
+        note = "Optimized: no main-deck spell has a win rate to compare"
 
     final_stats = simulate_deck(final_deck, iterations=10000)
     return final_deck, final_sb, final_stats, note
@@ -474,7 +476,9 @@ def build_variant_consistency(pool, colors, metrics, tier_data=None):
         for c in pool
         if is_castable(c, colors, strict=True) and "Land" not in c.get("types", [])
     ]
-    candidates.sort(key=lambda x: get_card_rating(x, colors, metrics), reverse=True)
+    candidates.sort(
+        key=lambda c: get_card_rating(c, colors, metrics, tier_data), reverse=True
+    )
     spells, non_basic_lands = (
         candidates[:23],
         select_useful_lands(pool, colors, metrics),
@@ -511,7 +515,7 @@ def build_variant_greedy(pool, colors, metrics, tier_data=None):
         off_color = off_color_requirements(card, colors)
         if not off_color or "Land" in card.get("types", []):
             continue
-        rating = get_card_rating(card, ["All Decks"], metrics)
+        rating = get_card_rating(card, ["All Decks"], metrics, tier_data)
         # A one-color splash must satisfy every remaining symbol. A hybrid
         # can supply either route; genuine {U}{R} gold has no one-color route.
         for splash_col in constants.CARD_COLORS:
@@ -540,7 +544,9 @@ def build_variant_greedy(pool, colors, metrics, tier_data=None):
         for c in pool
         if is_castable(c, colors, strict=True) and "Land" not in c.get("types", [])
     ]
-    main_spells.sort(key=lambda x: get_card_rating(x, colors, metrics), reverse=True)
+    main_spells.sort(
+        key=lambda c: get_card_rating(c, colors, metrics, tier_data), reverse=True
+    )
 
     # A splash is 2-3 cards depending on fixing, not a third color pillar.
     # Filling thin main colors with unlimited splash cards produced "splash"
@@ -585,7 +591,8 @@ def build_variant_curve(pool, colors, metrics, tier_data=None):
     ]
 
     def tempo_rating(card):
-        base, cmc = get_card_rating(card, colors, metrics), get_functional_cmc(card)
+        base = get_card_rating(card, colors, metrics, tier_data)
+        cmc = get_functional_cmc(card)
         if cmc <= 2:
             return base + 4.0
         if cmc >= 5:
