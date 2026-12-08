@@ -36,11 +36,22 @@ castable in the detected lane still influence scores. The larger `1.3x`
 on-lane bonus for a short Pack 3 pool is removed.
 
 From Pack 2 onward, the top two lane colors define off-color requirements.
-Unsupported off-color cards receive `0.05x` in Pack 2 and `0.01x` in Pack 3.
-Double off-color pips with fewer than two fixing cards receive `0.01x`.
-Supported single-pip splashes receive `0.3x`; qualifying bombs and premium
-removal have separate splash allowances. Hybrid requirements are checked per
-symbol, as described in [hybrid-mana.md](hybrid-mana.md).
+Every off-color card receives `0.3x` ("Off-Color"), whatever its pips or the
+pool's fixing. Hybrid requirements are checked per symbol, as described in
+[hybrid-mana.md](hybrid-mana.md).
+
+Through 4.36 this was a set of rules: `0.05x` in Pack 2 and `0.01x` in Pack 3,
+`0.01x` and no deck value for double pips without fixing, and `0.3x`–`0.45x`
+splash allowances for bombs, premium removal and cards with specific fixing.
+Value to the deck (section 9) prices splashes itself. Against 4.36, on 500
+fresh drafts in each of 19 sets, one multiplier drafts decks as good by the
+deck score (+0.011 win-rate points, SE 0.006) and slightly better by a judge
+that also counts creatures and removal (+0.028, SE 0.008), with no set worse
+on both and rank regret unchanged within noise (+1.3 SE). Keeping only the
+double-pip rule reads +0.002 and +0.003. Without it, a double-pip off-color
+card with fewer than two fixing cards tops 0.33% of drafters' packs from
+Pack 2, up from 0.02%. The multiplier is tested only with value to the deck:
+without it, an off-color bomb in Pack 2 or 3 is marked down less than before.
 
 ---
 
@@ -52,7 +63,7 @@ Modern Limited is dictated by "Mana Velocity" and "Mana Stability."
 - **Creature Quota:** From Pack 2, creatures receive `1.25x` when the projected creature count is below 13.
 - **Velocity Target:** 7+ "Early Plays" (CMC <= 2 Creatures or cheap interaction).
 - **Velocity Hunger:** The engine projects your final 2-drop count based on your current pool relative to the remaining picks in the draft. If the projection is below 7 entering Pack 2, early plays receive a "Critical: Needs 2-Drops" multiplier (up to 1.5x).
-- **Dynamic Fixing Hunger:** The engine actively monitors whether you are drafting a highly synergistic 2-color deck, or moving towards a "Good Stuff" 3/4-color splash strategy. If the number of drafted off-color playables exceeds your dedicated fixing tools (dual lands, treasures, dorks) by Pack 2, fixing cards receive a massive `1.4x` "Critical: Needs Fixing" multiplier. The optional `1.15x` Premium Fixing and `1.3x` Enables Bomb Splash bonuses are removed in 4.32. Castability splash rules, including Greedy Bomb Splash, remain separate.
+- **Dynamic Fixing Hunger:** The engine actively monitors whether you are drafting a highly synergistic 2-color deck, or moving towards a "Good Stuff" 3/4-color splash strategy. If the number of drafted off-color playables exceeds your dedicated fixing tools (dual lands, treasures, dorks) by Pack 2, fixing cards receive a massive `1.4x` "Critical: Needs Fixing" multiplier. The optional `1.15x` Premium Fixing and `1.3x` Enables Bomb Splash bonuses are removed in 4.32. The deck builder's Greedy Splash (section 10) is separate.
 
 ---
 
@@ -88,8 +99,8 @@ The score also asks how much each card would add to the deck the pool can make.
 
 - **Deck value:** V(pool) is the deck score (section 10C) of the best of Suggest Deck's quick builds for the pool. These are the consistency, curve and greedy builds for each leading color pair, plus the soup build. Splash colors are priced as Suggest Deck prices them. A card's value to the deck is V(pool + card) − V(pool).
 - **Early picks:** Until the pool is full, it is padded with stand-in cards so the builds always have about 23 spells to choose from. There are `round(23 × (41 − cards taken) / 42)` of them: 22 at the first pick, none at the last. Each is a colorless 3-mana creature rated at the set's average GIH WR. Early on, a card adds value when it beats an average card and fits the pool's colors; the padding fades out as real cards replace it.
-- **Blend.** Basic lands and spells marked **Uncastable (Double Pip)** keep their original scores. For the remaining distinct cards, multiply each deck value's z-score by the standard deviation of the original scores (weight `1.0`). If all scores are tied, use a scale of one point. Cards without a value keep their scores. Equal deck values leave the order unchanged. Moves of at least five points appear in the card's reasons, for example **Better for the deck (+7.4)**. Scores can drop below zero.
-- The experiments below measured the original blend before the 4.36 exclusions for basic lands and uncastable spells.
+- **Blend.** Basic lands keep their original scores. For the remaining distinct cards, multiply each deck value's z-score by the standard deviation of the original scores (weight `1.0`). If all scores are tied, use a scale of one point. Cards without a value keep their scores. Equal deck values leave the order unchanged. Moves of at least five points appear in the card's reasons, for example **Better for the deck (+7.4)**. Scores can drop below zero.
+- The experiments below measured the original blend, before 4.36 excluded basic lands.
 - **Evidence:** 17Lands ratings were split by draft into two halves. With and without this term, the advisor drafted 500 fresh drafts per set in 19 sets on one half, and the other half judged its decks (run 46734820138). Weight 1 raised the simulated decks' win rate by 0.80 points (45 standard errors), positive in every set. Rerun on 4.35, with the helper as released, every draft's result repeated (run 47402320882). Rank regret, which measures how far below the advisor's top card the drafters' own picks fell, did not get worse (−1.2 SEs). The deck score values nonbasic lands at zero in a deck of two colors or fewer, and the term drafts about one fewer land card per draft. Priced by their 17Lands draw effect against the basics they replace (run 46782062870), the lands its decks give up cost 0.27 points, so the gain net of lands is 0.53 points (24 SEs). A land term in deck value is the planned follow-up.
 - **Cost.** About 0.25 s per pick on average (0.6 s at the 95th percentile). A refresh can reuse the last calculation when the metrics object, pool and pack are unchanged. A change to a copy count or a card's ratings invalidates the calculation.
 

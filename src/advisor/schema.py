@@ -12,6 +12,6 @@ class Recommendation(BaseModel):
     contextual_score: float
     z_score: float
     wheel_chance: float  # 0.0 to 100.0 (Polynomial probability)
-    reasoning: List[str]  # e.g. ["Uncastable (Double Pip)", "Wheels 80%"]
+    reasoning: List[str]  # e.g. ["Off-Color", "Wheels 80%"]
     is_elite: bool = False
     tags: List[str] = []

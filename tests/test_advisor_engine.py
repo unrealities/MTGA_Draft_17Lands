@@ -90,24 +90,13 @@ def test_calculate_castability_v5(mock_metrics):
     advisor.pool_metrics = {"fixing_count": 0}
 
     # On lane card
-    mult, _ = advisor._calculate_castability_v5(
-        {"colors": ["W"]}, pack=2, pick=1, z_score=0.0
-    )
-    assert mult == 1.0
+    assert advisor._calculate_castability_v5({"colors": ["W"]}, pack=2) == (1.0, "")
 
-    # Off lane card, double pip (uncastable)
-    mult, _ = advisor._calculate_castability_v5(
-        {"colors": ["B"], "mana_cost": "{B}{B}"}, pack=2, pick=1, z_score=0.0
-    )
-    assert mult == 0.01
-
-    # Splashable bomb
-    mult, _ = advisor._calculate_castability_v5(
-        {"colors": ["R"], "mana_cost": "{R}"}, pack=2, pick=1, z_score=2.0
-    )
-
-    # Without fixing in the pool, it's heavily penalized even if it's a bomb
-    assert mult == 0.05
+    # Off lane, whatever the pips: one multiplier from pack 2
+    for cost in ("{B}{B}", "{R}", "{3}{R}{R}"):
+        card = {"colors": [cost[-2]], "mana_cost": cost}
+        for pack in (2, 3):
+            assert advisor._calculate_castability_v5(card, pack=pack) == (0.3, "Off-Color")
 
 
 def test_wheel_chance(mock_metrics):
@@ -400,13 +389,12 @@ def test_fixing_gets_no_bonus_without_a_need(mock_metrics, pack):
 def test_pack_one_has_no_off_color_penalty(mock_metrics):
     advisor = DraftAdvisor(mock_metrics, [])
     advisor.main_colors = ["W", "U"]
-    for pick in (1, 9, 14):
-        for cost in ("{1}{B}", "{B}{R}", "{B}{B}"):
-            card = {"colors": ["B"], "mana_cost": cost}
-            assert advisor._calculate_castability_v5(card, 1, pick, 0.0) == (1.0, "")
-    # From pack 2 it applies as before.
+    for cost in ("{1}{B}", "{B}{R}", "{B}{B}"):
+        card = {"colors": ["B"], "mana_cost": cost}
+        assert advisor._calculate_castability_v5(card, 1) == (1.0, "")
+    # From pack 2 it applies.
     card = {"colors": ["B"], "mana_cost": "{1}{B}"}
-    assert advisor._calculate_castability_v5(card, 2, 1, 0.0) == (0.05, "Off-Color")
+    assert advisor._calculate_castability_v5(card, 2) == (0.3, "Off-Color")
 
 
 # --- Value to the deck (DraftAdvisor._add_deck_value) ---
