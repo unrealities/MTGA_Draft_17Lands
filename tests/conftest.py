@@ -6,7 +6,16 @@ Global pytest configuration and fixtures.
 import faulthandler
 import os
 import sys
+import tempfile
 import threading
+
+# Run with a throwaway HOME. Run from source without a ./config.json,
+# src.configuration falls back to the user's real config under ~ (fixed at
+# import time), and UI tests that save settings would overwrite it.
+# This must happen before anything imports src.
+_TEST_HOME = tempfile.mkdtemp(prefix="mtga-test-home-")
+os.environ["HOME"] = _TEST_HOME
+
 import pytest
 import tkinter
 from src.ui.styles import Theme
