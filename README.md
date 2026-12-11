@@ -1,4 +1,15 @@
-# MTGA_Draft_17Lands
+# MTGA_Draft_17Lands (BlaiseBaptist fork)
+
+> **This is our personal fork of [unrealities/MTGA_Draft_17Lands](https://github.com/unrealities/MTGA_Draft_17Lands).**
+>
+> **Platform targets: Linux and macOS only.** Our main target is **Linux on Sway (Wayland)**, with
+> MTG Arena running through Steam/Proton. macOS is supported second. **Windows is not a target of
+> ours:** we don't build, test or support it here, and Windows code paths inherited from upstream
+> may break without notice. Windows users should use the [upstream releases](https://github.com/unrealities/MTGA_Draft_17Lands/releases).
+>
+> The upstream README follows unchanged. Where it mentions Windows, that applies to upstream, not this fork.
+
+---
 
 Magic: The Gathering Arena draft tool that utilizes 17Lands data.
 
