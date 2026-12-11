@@ -191,3 +191,6 @@ superpowers/
 
 # Node (Tools/TierScraper17Lands)
 node_modules/
+
+# Rust port build output
+rust/target/

@@ -1,0 +1,13 @@
+{
+  "meta": {"collection_date": "2026-07-01 11:18:54.632122", "start_date": "2024-07-30", "end_date": "2026-07-01", "version": 3.0, "game_count": 1137027},
+  "color_ratings": {"W": 52.1},
+  "card_ratings": {
+    "91537": {"name": "Banishing Light", "cmc": 3, "mana_cost": "{2}{W}", "isprimarycard": 1, "linkedfacetype": 0, "types": ["Enchantment"], "rarity": "common", "image": ["https://cards.scryfall.io/large/front/2/5/25a06f82.jpg"], "subtypes": [], "colors": ["W"], "set": "BLB", "tags": ["removal"], "future_field": 7,
+      "deck_colors": {
+        "All Decks": {"gihwr": 55.76, "ohwr": 54.04, "gpwr": 55.18, "gnswr": 54.78, "gdwr": 57.0, "alsa": 3.17, "ata": 3.97, "iwd": 0.98, "samples": 118487, "seen_count": 210601, "pick_count": 54777, "game_count": 297401, "play_rate": 89.4},
+        "W": {"gihwr": 61.31, "ohwr": 61.58, "gpwr": 62.14, "gnswr": 62.68, "gdwr": 61.12, "alsa": 3.17, "ata": 3.97, "iwd": -1.37, "samples": 2373, "seen_count": 210601, "pick_count": 54777, "game_count": 5922, "play_rate": 99.2}
+      }},
+    "91538": {"name": "Beza, the Bounding Spring", "cmc": 4, "mana_cost": "{2}{W}{W}", "isprimarycard": 1, "linkedfacetype": 0, "types": ["Creature"], "rarity": "mythic", "image": [], "subtypes": ["Elemental", "Elk"], "colors": ["W"], "set": "BLB", "tags": [], "oracle_text": "Flying",
+      "deck_colors": {"All Decks": {"gihwr": 62.59, "alsa": 1.46, "iwd": 9.32, "samples": 10946, "ngp": 1.5}}}
+  }
+}
