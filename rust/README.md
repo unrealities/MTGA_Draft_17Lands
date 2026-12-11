@@ -62,7 +62,8 @@ struct that deserializes the same JSON (`card_ratings` entries of
 ## Status
 
 Ported: `constants`, `mana_cost`, `card_utils`, `advisor::schema` (plus the
-`card` model). Stubs: `signals`, `set_metrics`, `tier_list`, `dataset_manifest`,
+`card` model), `file_extractor` (with the Arena database `CardSource`),
+`scryfall_tagger` and `ui_progress`. Stubs: `signals`, `set_metrics`, `tier_list`, `dataset_manifest`,
 `dataset_selection`, `limited_sets`, `configuration`, `notifications`, `utils`,
 `logger`. Not started: log scanner, `file_extractor`, dataset, 17Lands client,
 advisor engine/deck builder/simulator, UI.
