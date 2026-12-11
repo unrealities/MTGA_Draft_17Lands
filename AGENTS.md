@@ -25,16 +25,23 @@ app works; this file covers only what's specific to our fork.
 ## Machines
 
 - **archlinux** (this Linux box): clone at `~/projects/MTGA_Draft_17Lands`.
-  The installed tool is the upstream 4.30 binary in `~/projects/MTGA_Draft_Tool`
-  (launcher: `~/.local/share/applications/mtga-draft-tool.desktop`). Its data
+  The installed tool is our own build in `~/projects/MTGA_Draft_Tool`
+  (launcher: `~/.local/share/applications/mtga-draft-tool.desktop`); the old
+  upstream 4.30 binary is kept beside it as `MTGA_Draft_Tool.4.30.bak`. Its data
   and config live in `~/.config/MTGA_Draft_Tool`; treat that as user data.
   Work on copies of it, never on the live folder.
 - **Blaise's Mac mini** (`ssh blaises-mini`): clone at `~/MTGA_Draft_17Lands`.
 
 ## Setup
 
+On Linux, build the venv on Arch's system Python, not a uv-managed one.
+uv's standalone Python ships a Tk built without Xft, so every font falls back
+to the X11 bitmap font `fixed`: text looks crude and ignores display scaling.
+Check with `.venv/bin/python -c "import tkinter as t; print(t.Tk().tk.call('::tk::pkgconfig', 'get', 'fontsystem'))"`,
+which must print `xft`.
+
 ```sh
-uv venv -p 3.12 .venv
+uv venv -p /usr/bin/python3 .venv
 uv pip install -p .venv numpy==2.5.4 Pillow==13.0.0 pydantic==2.14.1 \
   requests==2.34.2 ttkbootstrap==2.2.5 numba==0.68.1 scipy==1.18.1 \
   pytest==9.1.1 responses==0.26.3 pyinstaller==6.22.3 \
@@ -47,18 +54,27 @@ data folder, not from the repo or from `~/.config/MTGA_Draft_Tool`.
 
 ## Tests
 
-The UI tests need an X display. On Linux, run them headless inside `cage`
-so no windows appear on the Sway desktop:
+The UI tests need an X display. On Linux, run them with `scripts/headless.sh`,
+which starts an invisible display so no windows appear on the Sway desktop:
 
 ```sh
-WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
-  cage -- env WAYLAND_DISPLAY= sh -c '.venv/bin/python -m pytest -q tests --ignore=tests/server'
+scripts/headless.sh .venv/bin/python -m pytest -q tests --ignore=tests/server
 ```
 
-Two tests fail under the headless display on unmodified upstream 4.35 too.
-They're environmental, not regressions:
-`tests/test_chart_layout.py::test_mana_curve_grows_with_display_scaling` and
-`tests/test_dashboard_recap.py::TestDraftRecapLayout::test_short_pane_scrolls_instead_of_cropping`.
+The script runs a rootful Xwayland inside a headless `cage`. Don't run Tk
+directly under `cage`: its XWayland maximizes every window to the output, which
+breaks the layout tests that size their windows.
+
+## Building and installing (Linux)
+
+```sh
+.venv/bin/pyinstaller --noconfirm --clean main.spec
+cp dist/MTGA_Draft_Tool ~/projects/MTGA_Draft_Tool/MTGA_Draft_Tool
+```
+
+Quit the running tool first. The frozen app keeps its data in
+`~/.config/MTGA_Draft_Tool`; to smoke-test a build, run it with `HOME` pointed
+at a scratch directory holding a copy of that folder.
 
 ## Linux fixes we carry over upstream
 
