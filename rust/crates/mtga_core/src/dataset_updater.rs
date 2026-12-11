@@ -1,16 +1,9 @@
 //! Port of `src/dataset_updater.py`: keeps the local `Sets` folder in step with
 //! the datasets the publisher serves.
 //!
-//! **Partial port.** Everything except the download's SHA-256 check and gzip
-//! decompression is here: payload validation, the local manifest, destination
-//! confinement and the sync flow. The check and the decompression need a SHA-256
-//! crate and a gzip crate. Neither is a direct dependency yet (`flate2` is only
-//! in the lock file, through `ureq`; no SHA-256 crate is), and this port does not
-//! add crates. The [`DatasetFetcher::fetch_dataset_payload`] method is the
-//! seam for them. Its implementation must check the SHA-256 of the compressed
-//! bytes, enforce [`MAX_COMPRESSED_BYTES`] and [`MAX_DATASET_BYTES`], and return
-//! the decompressed payload. Until that exists there is no real fetcher, and the
-//! sync cannot download anything.
+//! The download's SHA-256 check and gzip decompression live in [`HttpFetcher`],
+//! the real [`DatasetFetcher`]. It sits on a small [`HttpGet`] trait so tests
+//! can inject the HTTP layer; [`UreqGet`] is the real one.
 //!
 //! Python reads the folder from `constants.SETS_FOLDER`. Here it is a parameter
 //! (the caller gets it from [`crate::paths::Paths::sets_folder`]). The config is
@@ -21,7 +14,14 @@
 //! Deviations from Python:
 //! - Dates must be `YYYY-MM-DD`. Python's `date.fromisoformat` also accepts the
 //!   compact and week/ordinal ISO forms.
-//! - The HTTP layer goes behind [`DatasetFetcher`], with timeouts passed in.
+//! - The HTTP layer goes behind [`DatasetFetcher`] and [`HttpGet`], with timeouts
+//!   passed in. `requests` applies its timeout to each read; [`UreqGet`] applies
+//!   it to connecting and to the response headers, and allows the body eight
+//!   times as long in total (ureq has no per-read timeout).
+//! - Non-2xx replies fail through ureq's status check. Python's health report
+//!   check also needs status 200 exactly; any 2xx with a JSON body counts here.
+//! - [`HttpFetcher`] reads multi-member gzip files like Python's `GzipFile`.
+//!   A JSON reply is read whole, up to [`MAX_DATASET_BYTES`].
 //! - The sets folder is resolved leniently, so a missing folder is reported when
 //!   the file is written (after the download), not before the request.
 //! - Python's `os.replace` becomes a `persist` from a temp file, which is atomic
@@ -32,24 +32,26 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
 
 use chrono::NaiveDate;
+use flate2::read::MultiGzDecoder;
 use regex::Regex;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::configuration::CONFIG_LOCK;
 use crate::constants::{REMOTE_DATASET_BASE_URL, REMOTE_MANIFEST_URL};
 use crate::dataset_manifest::{ManifestError, validate_manifest};
 
 /// Python: `MAX_COMPRESSED_BYTES`. The implementation of
-/// [`DatasetFetcher::fetch_dataset_payload`] enforces it.
+/// [`HttpFetcher`] enforces it.
 pub const MAX_COMPRESSED_BYTES: usize = 32 * 1024 * 1024;
 /// Python: `MAX_DATASET_BYTES`. The implementation of
-/// [`DatasetFetcher::fetch_dataset_payload`] enforces it.
+/// [`HttpFetcher`] enforces it.
 pub const MAX_DATASET_BYTES: usize = 256 * 1024 * 1024;
 
 /// Python: the `timeout=3` on the health report.
@@ -110,6 +112,135 @@ pub trait DatasetFetcher {
         url: &str,
         expected_sha256: &str,
     ) -> Result<Vec<u8>, FetchError>;
+}
+
+/// The one HTTP call the real fetcher needs: GET `url` and return the body as a
+/// stream. A non-success status is an error, as with `raise_for_status()`.
+/// Tests inject a fake; the app uses [`UreqGet`].
+pub trait HttpGet {
+    fn get(&self, url: &str, timeout: Duration) -> Result<Box<dyn Read>, FetchError>;
+}
+
+/// The real HTTP layer, on `ureq`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UreqGet;
+
+impl HttpGet for UreqGet {
+    fn get(&self, url: &str, timeout: Duration) -> Result<Box<dyn Read>, FetchError> {
+        let response = ureq::get(url)
+            .config()
+            .timeout_connect(Some(timeout))
+            .timeout_send_request(Some(timeout))
+            .timeout_recv_response(Some(timeout))
+            .timeout_recv_body(Some(timeout * 8))
+            .build()
+            .call()
+            .map_err(|error| FetchError(error.to_string()))?;
+        Ok(Box::new(response.into_body().into_reader()))
+    }
+}
+
+/// Size of the chunks the download is read in (Python: `chunk_size=64 * 1024`).
+const CHUNK_SIZE: usize = 64 * 1024;
+
+/// The real [`DatasetFetcher`]: downloads over `H`, verifies the SHA-256 of the
+/// compressed bytes and decompresses, within the size limits.
+#[derive(Debug, Clone)]
+pub struct HttpFetcher<H = UreqGet> {
+    http: H,
+    max_compressed_bytes: usize,
+    max_dataset_bytes: usize,
+}
+
+impl HttpFetcher<UreqGet> {
+    /// The fetcher the app uses: real HTTP and the Python size limits.
+    pub fn new() -> Self {
+        Self::with_http(UreqGet)
+    }
+}
+
+impl Default for HttpFetcher<UreqGet> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<H: HttpGet> HttpFetcher<H> {
+    /// A fetcher over another HTTP layer, with the Python size limits.
+    pub fn with_http(http: H) -> Self {
+        Self {
+            http,
+            max_compressed_bytes: MAX_COMPRESSED_BYTES,
+            max_dataset_bytes: MAX_DATASET_BYTES,
+        }
+    }
+
+    /// Replaces the size limits. Python's tests patch the constants instead.
+    pub fn with_limits(mut self, max_compressed_bytes: usize, max_dataset_bytes: usize) -> Self {
+        self.max_compressed_bytes = max_compressed_bytes;
+        self.max_dataset_bytes = max_dataset_bytes;
+        self
+    }
+}
+
+/// Lower-case hex, as `hexdigest()`.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
+}
+
+impl<H: HttpGet> DatasetFetcher for HttpFetcher<H> {
+    fn fetch_json(&self, url: &str, timeout: Duration) -> Result<Value, FetchError> {
+        let reader = self.http.get(url, timeout)?;
+        let mut body = Vec::new();
+        reader
+            .take(MAX_DATASET_BYTES as u64)
+            .read_to_end(&mut body)
+            .map_err(|error| FetchError(error.to_string()))?;
+        serde_json::from_slice(&body).map_err(|error| FetchError(error.to_string()))
+    }
+
+    /// Python: `DatasetUpdater._download`, up to and including the decompression
+    /// size check. The limit on the download is checked before each chunk is
+    /// kept; the checksum before anything is decompressed.
+    fn fetch_dataset_payload(
+        &self,
+        url: &str,
+        expected_sha256: &str,
+    ) -> Result<Vec<u8>, FetchError> {
+        let mut reader = self.http.get(url, DATASET_TIMEOUT)?;
+        let mut compressed: Vec<u8> = Vec::new();
+        let mut digest = Sha256::new();
+        let mut chunk = vec![0_u8; CHUNK_SIZE];
+        loop {
+            let read = reader
+                .read(&mut chunk)
+                .map_err(|error| FetchError(error.to_string()))?;
+            if read == 0 {
+                break;
+            }
+            if compressed.len() + read > self.max_compressed_bytes {
+                return Err(FetchError("Compressed dataset exceeds size limit".into()));
+            }
+            compressed.extend_from_slice(&chunk[..read]);
+            digest.update(&chunk[..read]);
+        }
+        if hex(&digest.finalize()) != expected_sha256.to_lowercase() {
+            return Err(FetchError("Dataset SHA-256 checksum mismatch".into()));
+        }
+
+        let mut payload = Vec::new();
+        MultiGzDecoder::new(compressed.as_slice())
+            .take(self.max_dataset_bytes as u64 + 1)
+            .read_to_end(&mut payload)
+            .map_err(|error| FetchError(error.to_string()))?;
+        if payload.len() > self.max_dataset_bytes {
+            return Err(FetchError("Decompressed dataset exceeds size limit".into()));
+        }
+        Ok(payload)
+    }
 }
 
 /// Python: `validate_dataset_payload(data)`. Checks the structure `Dataset`
@@ -1395,5 +1526,368 @@ mod tests {
         let codes = active_set_codes(&remote).unwrap();
         assert!(codes.contains(" MH3"));
         assert!(!codes.contains("MH3"));
+    }
+
+    // --- HttpFetcher, over an injected HTTP layer ---
+
+    fn gzip(bytes: &[u8]) -> Vec<u8> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(bytes).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        hex(&Sha256::digest(bytes))
+    }
+
+    /// A reader that hands out at most `chunk` bytes per call, as a network
+    /// stream does.
+    struct Chunked {
+        data: io::Cursor<Vec<u8>>,
+        chunk: usize,
+    }
+
+    impl Read for Chunked {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let limit = buf.len().min(self.chunk);
+            self.data.read(&mut buf[..limit])
+        }
+    }
+
+    /// The injected HTTP layer: replies from a table of URL to body, and records
+    /// each request with its timeout.
+    #[derive(Clone)]
+    struct FakeHttp {
+        replies: Rc<RefCell<HashMap<String, Vec<u8>>>>,
+        calls: Rc<RefCell<Vec<(String, Duration)>>>,
+        chunk: usize,
+    }
+
+    impl FakeHttp {
+        fn new() -> Self {
+            Self {
+                replies: Rc::default(),
+                calls: Rc::default(),
+                chunk: 7,
+            }
+        }
+
+        fn reply(self, url: &str, body: Vec<u8>) -> Self {
+            self.replies.borrow_mut().insert(url.to_owned(), body);
+            self
+        }
+
+        /// The health report, the manifest and one compressed dataset.
+        fn serving(manifest: Value, filename: &str, compressed: Vec<u8>) -> Self {
+            Self::new()
+                .reply(
+                    &format!("{REMOTE_DATASET_BASE_URL}report.json"),
+                    b"{}".to_vec(),
+                )
+                .reply(REMOTE_MANIFEST_URL, manifest.to_string().into_bytes())
+                .reply(&dataset_url(filename), compressed)
+        }
+
+        fn call_count(&self) -> usize {
+            self.calls.borrow().len()
+        }
+    }
+
+    impl HttpGet for FakeHttp {
+        fn get(&self, url: &str, timeout: Duration) -> Result<Box<dyn Read>, FetchError> {
+            self.calls.borrow_mut().push((url.to_owned(), timeout));
+            let body = self
+                .replies
+                .borrow()
+                .get(url)
+                .cloned()
+                .ok_or_else(|| FetchError(format!("404 for {url}")))?;
+            Ok(Box::new(Chunked {
+                data: io::Cursor::new(body),
+                chunk: self.chunk,
+            }))
+        }
+    }
+
+    /// Runs the sync through `fetcher` and returns the progress messages.
+    fn sync_with(updater: &DatasetUpdater, fetcher: &HttpFetcher<FakeHttp>) -> Vec<String> {
+        let mut messages = Vec::new();
+        updater.sync_datasets(fetcher, &no_exclusions, &mut |message: &str| {
+            messages.push(message.to_owned());
+        });
+        messages
+    }
+
+    fn manifest_for(filename: &str, hash: &str) -> Value {
+        json!({"active_sets": ["MH3"], "datasets": {KEY: file_info(filename, hash)}})
+    }
+
+    /// Python: `test_sync_datasets_downloads_new_files`, over real fetching.
+    #[test]
+    fn http_fetcher_installs_a_verified_dataset() {
+        let dir = tempfile::tempdir().unwrap();
+        let updater = DatasetUpdater::new(dir.path());
+        let compressed = gzip(&payload());
+        // Python lower-cases the manifest's hash before comparing.
+        let hash = sha256_hex(&compressed).to_uppercase();
+        let http = FakeHttp::serving(manifest_for(FILENAME, &hash), FILENAME, compressed);
+        let fetcher = HttpFetcher::with_http(http.clone());
+
+        let messages = sync_with(&updater, &fetcher);
+
+        assert_eq!(fs::read(dir.path().join(LOCAL_NAME)).unwrap(), payload());
+        assert_eq!(
+            messages.last().map(String::as_str),
+            Some("Datasets updated successfully.")
+        );
+        let timeouts: Vec<Duration> = http.calls.borrow().iter().map(|c| c.1).collect();
+        assert_eq!(
+            timeouts,
+            [HEALTH_TIMEOUT, MANIFEST_TIMEOUT, DATASET_TIMEOUT]
+        );
+    }
+
+    /// (failure, compressed bytes, manifest hash or `None` for the real one,
+    /// compressed limit, decompressed limit)
+    type DownloadFailure = (&'static str, Vec<u8>, Option<String>, usize, usize);
+
+    /// Python: the `checksum`, `gzip`, `compressed_limit` and
+    /// `decompressed_limit` cases of `test_failed_update_preserves_cache_and_manifest`.
+    #[test]
+    fn failed_update_preserves_cache_and_manifest_for_download_failures() {
+        // (failure, compressed bytes, manifest hash or None for the real one,
+        // compressed limit, decompressed limit)
+        let good = gzip(&payload());
+        let cases: Vec<DownloadFailure> = vec![
+            (
+                "checksum",
+                good.clone(),
+                Some("1".repeat(64)),
+                MAX_COMPRESSED_BYTES,
+                MAX_DATASET_BYTES,
+            ),
+            (
+                "gzip",
+                b"not gzip".to_vec(),
+                None,
+                MAX_COMPRESSED_BYTES,
+                MAX_DATASET_BYTES,
+            ),
+            (
+                "compressed_limit",
+                good.clone(),
+                None,
+                10,
+                MAX_DATASET_BYTES,
+            ),
+            (
+                "decompressed_limit",
+                good.clone(),
+                None,
+                MAX_COMPRESSED_BYTES,
+                10,
+            ),
+        ];
+        for (failure, compressed, hash, max_compressed, max_dataset) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let updater = DatasetUpdater::new(dir.path());
+            let target = dir.path().join(LOCAL_NAME);
+            fs::write(&target, payload()).unwrap();
+            let old_info = json!({"filename": FILENAME, "hash": "0".repeat(64)});
+            updater
+                .save_local_manifest(&json!({"datasets": {KEY: old_info}}))
+                .unwrap();
+            let hash = hash.unwrap_or_else(|| sha256_hex(&compressed));
+            let http = FakeHttp::serving(manifest_for(FILENAME, &hash), FILENAME, compressed);
+            let fetcher = HttpFetcher::with_http(http).with_limits(max_compressed, max_dataset);
+
+            let messages = sync_with(&updater, &fetcher);
+
+            assert_eq!(fs::read(&target).unwrap(), payload(), "{failure}");
+            assert_eq!(
+                updater.get_local_manifest()["datasets"][KEY],
+                old_info,
+                "{failure}"
+            );
+            assert!(tmp_files(dir.path()).is_empty(), "{failure}");
+            assert!(
+                messages.contains(&"Skipped 1 dataset update(s). Kept cached data.".to_owned()),
+                "{failure}: {messages:?}"
+            );
+        }
+    }
+
+    /// The error each download failure reports, called directly.
+    #[test]
+    fn fetch_dataset_payload_reports_each_failure() {
+        let compressed = gzip(&payload());
+        let url = dataset_url(FILENAME);
+        let fetch = |bytes: Vec<u8>, hash: &str, limits: (usize, usize)| {
+            HttpFetcher::with_http(FakeHttp::new().reply(&url, bytes))
+                .with_limits(limits.0, limits.1)
+                .fetch_dataset_payload(&url, hash)
+        };
+        let ok_hash = sha256_hex(&compressed);
+        let big = (MAX_COMPRESSED_BYTES, MAX_DATASET_BYTES);
+
+        assert_eq!(fetch(compressed.clone(), &ok_hash, big).unwrap(), payload());
+        assert_eq!(
+            fetch(compressed.clone(), &"1".repeat(64), big)
+                .unwrap_err()
+                .0,
+            "Dataset SHA-256 checksum mismatch"
+        );
+        assert_eq!(
+            fetch(compressed.clone(), &ok_hash, (10, big.1))
+                .unwrap_err()
+                .0,
+            "Compressed dataset exceeds size limit"
+        );
+        assert_eq!(
+            fetch(compressed.clone(), &ok_hash, (big.0, 10))
+                .unwrap_err()
+                .0,
+            "Decompressed dataset exceeds size limit"
+        );
+        // Not gzip, with a matching checksum: the error is the decompressor's.
+        let junk = b"not gzip".to_vec();
+        assert!(fetch(junk.clone(), &sha256_hex(&junk), big).is_err());
+        // A truncated archive is an error too.
+        let cut = compressed[..compressed.len() / 2].to_vec();
+        assert!(fetch(cut.clone(), &sha256_hex(&cut), big).is_err());
+        // An unreachable URL is an error.
+        let missing = HttpFetcher::with_http(FakeHttp::new());
+        assert!(missing.fetch_dataset_payload(&url, &ok_hash).is_err());
+    }
+
+    /// The limits are inclusive: a download or payload of exactly the limit passes,
+    /// one byte more is rejected.
+    #[test]
+    fn size_limits_are_exact() {
+        let compressed = gzip(&payload());
+        let url = dataset_url(FILENAME);
+        let hash = sha256_hex(&compressed);
+        let run = |max_compressed: usize, max_dataset: usize| {
+            HttpFetcher::with_http(FakeHttp::new().reply(&url, compressed.clone()))
+                .with_limits(max_compressed, max_dataset)
+                .fetch_dataset_payload(&url, &hash)
+        };
+        let (c, d) = (compressed.len(), payload().len());
+        assert!(run(c, d).is_ok());
+        assert!(run(c - 1, d).is_err());
+        assert!(run(c, d - 1).is_err());
+    }
+
+    /// Python's `GzipFile` reads every member of a concatenated archive.
+    #[test]
+    fn multi_member_gzip_is_read_whole() {
+        let data = payload();
+        let (first, second) = data.split_at(data.len() / 2);
+        let mut compressed = gzip(first);
+        compressed.extend(gzip(second));
+        let url = dataset_url(FILENAME);
+        let fetcher = HttpFetcher::with_http(FakeHttp::new().reply(&url, compressed.clone()));
+        let payload = fetcher
+            .fetch_dataset_payload(&url, &sha256_hex(&compressed))
+            .unwrap();
+        assert_eq!(payload, data);
+    }
+
+    /// Python: `test_cube_filename_is_supported`.
+    #[test]
+    fn http_fetcher_quotes_cube_filenames() {
+        let dir = tempfile::tempdir().unwrap();
+        let updater = DatasetUpdater::new(dir.path());
+        let key = "Cube - Powered_PremierDraft_All";
+        let filename = format!("{key}_Data.json.gz");
+        let compressed = gzip(&payload());
+        let manifest = json!({
+            "active_sets": ["Cube - Powered"],
+            "datasets": {key: file_info(&filename, &sha256_hex(&compressed))},
+        });
+        let http = FakeHttp::serving(manifest, &filename, compressed);
+        let fetcher = HttpFetcher::with_http(http.clone());
+
+        sync_with(&updater, &fetcher);
+
+        let local = filename.strip_suffix(".gz").unwrap();
+        assert_eq!(fs::read(dir.path().join(local)).unwrap(), payload());
+        let last = http.calls.borrow().last().unwrap().0.clone();
+        assert!(last.contains("Cube%20-%20Powered"), "{last}");
+    }
+
+    /// Python: `test_rejected_dataset_does_not_block_other_updates`, with the real
+    /// checksum check rejecting the first dataset.
+    #[test]
+    fn bad_checksum_does_not_block_other_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let updater = DatasetUpdater::new(dir.path());
+        let compressed = gzip(&payload());
+        let other_key = "MH3_Sealed_All";
+        let other_filename = format!("{other_key}_Data.json.gz");
+        let manifest = json!({
+            "active_sets": ["MH3"],
+            "datasets": {
+                KEY: file_info(FILENAME, &"1".repeat(64)),
+                other_key: file_info(&other_filename, &sha256_hex(&compressed)),
+            },
+        });
+        let http = FakeHttp::serving(manifest, FILENAME, compressed.clone())
+            .reply(&dataset_url(&other_filename), compressed);
+        let fetcher = HttpFetcher::with_http(http);
+
+        sync_with(&updater, &fetcher);
+
+        assert!(!dir.path().join(LOCAL_NAME).exists());
+        assert_eq!(
+            fs::read(dir.path().join(format!("{other_key}_Data.json"))).unwrap(),
+            payload()
+        );
+        let manifest = updater.get_local_manifest();
+        let installed: Vec<&String> = manifest["datasets"].as_object().unwrap().keys().collect();
+        assert_eq!(installed, [other_key]);
+    }
+
+    #[test]
+    fn http_fetcher_json_errors_are_fetch_errors() {
+        let url = "https://example.invalid/x.json";
+        let fetcher = HttpFetcher::with_http(
+            FakeHttp::new()
+                .reply(url, b"{\"a\": 1}".to_vec())
+                .reply("https://example.invalid/bad", b"not json".to_vec()),
+        );
+        assert_eq!(
+            fetcher.fetch_json(url, MANIFEST_TIMEOUT).unwrap(),
+            json!({"a": 1})
+        );
+        assert!(
+            fetcher
+                .fetch_json("https://example.invalid/bad", MANIFEST_TIMEOUT)
+                .is_err()
+        );
+        assert!(
+            fetcher
+                .fetch_json("https://example.invalid/none", MANIFEST_TIMEOUT)
+                .is_err()
+        );
+    }
+
+    /// Python: `test_sync_datasets_skips_existing_hashes`: no download request.
+    #[test]
+    fn http_fetcher_sync_skips_current_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let updater = DatasetUpdater::new(dir.path());
+        let compressed = gzip(&payload());
+        let hash = sha256_hex(&compressed);
+        fs::write(dir.path().join(LOCAL_NAME), payload()).unwrap();
+        updater
+            .save_local_manifest(&json!({"datasets": {KEY: file_info(FILENAME, &hash)}}))
+            .unwrap();
+        let http = FakeHttp::serving(manifest_for(FILENAME, &hash), FILENAME, compressed);
+        let fetcher = HttpFetcher::with_http(http.clone());
+
+        sync_with(&updater, &fetcher);
+
+        assert_eq!(http.call_count(), 2);
     }
 }

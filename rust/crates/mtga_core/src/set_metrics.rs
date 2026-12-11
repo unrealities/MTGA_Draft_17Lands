@@ -264,6 +264,16 @@ fn unique_named_cards(dataset: &Dataset) -> Vec<&Card> {
         .collect()
 }
 
+impl crate::card_logic::SetMetricsSource for SetMetrics {
+    fn get_metrics(&self, color: &str, field: &str) -> (f64, f64) {
+        SetMetrics::get_metrics(self, color, field)
+    }
+
+    fn get_sample_count(&self, color: &str, field: &str) -> i64 {
+        SetMetrics::get_sample_count(self, color, field) as i64
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
