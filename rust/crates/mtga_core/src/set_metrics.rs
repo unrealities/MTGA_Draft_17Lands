@@ -108,7 +108,7 @@ fn round_expansion(partials: &[f64]) -> f64 {
 
 /// Python `statistics.mean`: the exact mean, rounded once. The exact sum is
 /// divided by correcting a first quotient with its exact remainder.
-fn mean(values: &[f64]) -> f64 {
+pub(crate) fn mean(values: &[f64]) -> f64 {
     let n = values.len() as f64;
     let mut partials = expansion(values.iter().copied());
     let q = round_expansion(&partials) / n;
@@ -121,7 +121,7 @@ fn mean(values: &[f64]) -> f64 {
     q + round_expansion(&expansion(partials)) / n
 }
 
-fn pstdev(values: &[f64]) -> f64 {
+pub(crate) fn pstdev(values: &[f64]) -> f64 {
     let n = values.len() as f64;
     let m = mean(values);
     let sum_sq = fsum(values.iter().map(|v| (v - m) * (v - m)));
