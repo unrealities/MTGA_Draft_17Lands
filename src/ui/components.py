@@ -238,10 +238,22 @@ class CardToolTip(tkinter.Toplevel):
             cls._active_tooltip._close()
         cls._active_tooltip = cls(parent, card, images_enabled, scale)
 
+    @classmethod
+    def close_active(cls):
+        """Close the open tooltip, if any (e.g. when a new pack arrives)."""
+        tip = cls._active_tooltip
+        cls._active_tooltip = None
+        if tip is not None:
+            try:
+                tip._close()
+            except tkinter.TclError:
+                pass
+
     def __init__(self, parent, card, images_enabled, scale):
         super().__init__(parent)
         self.parent = parent
-        self._leave_id = None
+        self._watch_id = None
+        self._focus_bind = None
         try:
             self._build_ui(parent, card, images_enabled, scale)
         except Exception as e:
@@ -446,11 +458,25 @@ class CardToolTip(tkinter.Toplevel):
         self._mouse_y = parent.winfo_pointery()
         self._reposition()
 
-        # Bind closing interactions securely
-        self._leave_id = self.parent.bind("<Leave>", self._on_parent_leave, add="+")
+        # Closing. The tooltip is an always-on-top override-redirect window,
+        # so it must never outlive the pointer. A <Leave> binding on the
+        # parent misses a pointer that exits through the tooltip itself (no
+        # Leave reaches the parent) and, before Python 3.13, unbinding it
+        # removed the parent's other <Leave> handlers. Poll the pointer
+        # instead, and also close on click, Escape and loss of app focus.
         self.bind("<Button-1>", self._close)
+        try:
+            top = self.parent.winfo_toplevel()
+            self._focus_bind = (top, top.bind("<FocusOut>", self._on_focus_out, add="+"))
+            if not getattr(top, "_tooltip_escape_bound", False):
+                top.bind("<Escape>", lambda e: CardToolTip.close_active(), add="+")
+                top._tooltip_escape_bound = True
+        except tkinter.TclError:
+            self._focus_bind = None
 
         self.deiconify()  # Show the window instantly now that geometry is calculated
+        self._outside_polls = 0
+        self._watch_id = self.after(self.WATCH_MS, self._watch_pointer)
 
     def _apply_error(self):
         if hasattr(self, "winfo_exists") and self.winfo_exists():
@@ -465,29 +491,74 @@ class CardToolTip(tkinter.Toplevel):
             self._reposition()
             self.lift()
 
-    def _on_parent_leave(self, event):
-        try:
-            x, y = self.winfo_pointerx(), self.winfo_pointery()
-            rx, ry = self.parent.winfo_rootx(), self.parent.winfo_rooty()
-            rw, rh = self.parent.winfo_width(), self.parent.winfo_height()
+    WATCH_MS = 150
 
-            if rx <= x <= rx + rw and ry <= y <= ry + rh:
+    @staticmethod
+    def _inside(widget, x, y, margin=0):
+        rx, ry = widget.winfo_rootx(), widget.winfo_rooty()
+        rw, rh = widget.winfo_width(), widget.winfo_height()
+        return (rx - margin <= x <= rx + rw + margin
+                and ry - margin <= y <= ry + rh + margin)
+
+    def _watch_pointer(self):
+        self._watch_id = None
+        try:
+            if not self.winfo_exists():
                 return
-        except Exception:
+            x, y = self.winfo_pointerxy()
+            over = (self._inside(self.parent, x, y)
+                    or (self.winfo_ismapped() and self._inside(self, x, y, margin=30)))
+            # Two consecutive polls outside (~300 ms) so crossing the gap
+            # between the row and the tooltip does not close it.
+            self._outside_polls = 0 if over else self._outside_polls + 1
+            if self._outside_polls >= 2:
+                self._close()
+                return
+        except tkinter.TclError:
+            self._close()
+            return
+        self._watch_id = self.after(self.WATCH_MS, self._watch_pointer)
+
+    def _on_focus_out(self, event=None):
+        # FocusOut also fires when focus moves between widgets of the app;
+        # only close once focus has left the application entirely.
+        def check():
+            try:
+                if self.winfo_exists() and self.focus_get() is None:
+                    self._close()
+            except (tkinter.TclError, KeyError):
+                pass
+        try:
+            self.after(50, check)
+        except tkinter.TclError:
             pass
 
-        self._close()
-
     def _close(self, event=None):
-        if self._leave_id:
+        if self._watch_id:
             try:
-                self.parent.unbind("<Leave>", self._leave_id)
-            except Exception:
+                self.after_cancel(self._watch_id)
+            except tkinter.TclError:
                 pass
-            self._leave_id = None
-
-        if self.winfo_exists():
-            self.destroy()
+            self._watch_id = None
+        if self._focus_bind:
+            top, funcid = self._focus_bind
+            self._focus_bind = None
+            try:
+                # Remove only our handler; Misc.unbind(seq, funcid) drops all
+                # handlers for the sequence before Python 3.13.
+                script = top.bind("<FocusOut>")
+                keep = "\n".join(l for l in script.split("\n") if funcid not in l)
+                top.bind("<FocusOut>", keep)
+                top.deletecommand(funcid)
+            except tkinter.TclError:
+                pass
+        if CardToolTip._active_tooltip is self:
+            CardToolTip._active_tooltip = None
+        try:
+            if self.winfo_exists():
+                self.destroy()
+        except tkinter.TclError:
+            pass
 
     def _reposition(self):
         """Calculates bounds using the static initial mouse position so the tooltip doesn't teleport."""
