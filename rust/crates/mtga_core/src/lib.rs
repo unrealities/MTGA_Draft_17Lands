@@ -3,8 +3,10 @@
 //! See `rust/README.md` for the porting conventions.
 
 pub mod card;
+pub mod card_logic;
 pub mod card_utils;
 pub mod constants;
+pub mod dataset;
 pub mod error;
 pub mod mana_cost;
 
@@ -22,6 +24,7 @@ pub mod logger;
 pub mod notifications;
 pub mod paths;
 pub mod set_metrics;
+pub mod seventeenlands;
 pub mod signals;
 pub mod tier_list;
 pub mod utils;
