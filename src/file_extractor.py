@@ -202,6 +202,28 @@ def search_arena_log_locations(arg_location=None, config_location=None, config_p
     return ""
 
 
+def _wine_path_to_unix(windows_path, log_location):
+    """
+    Translate a Wine path such as 'S:/steamapps/common/MTGA/MTGA_Data' into
+    the Unix path it maps to. Wine keeps one symlink per drive letter in
+    <prefix>/dosdevices, and Player.log always lives inside the prefix's
+    drive_c, so the prefix can be found from the log location.
+    """
+    match = re.match(r"^([A-Za-z]):[/\\](.*)$", windows_path)
+    if not match:
+        return ""
+    drive, rest = match.group(1).lower(), match.group(2).replace("\\", "/")
+
+    parts = os.path.abspath(log_location).split(os.sep)
+    if "drive_c" not in parts:
+        return ""
+    prefix = os.sep.join(parts[: parts.index("drive_c")])
+    drive_root = os.path.join(prefix, "dosdevices", f"{drive}:")
+    if not os.path.exists(drive_root):
+        return ""
+    return os.path.realpath(os.path.join(drive_root, rest))
+
+
 def retrieve_arena_directory(log_location):
     """Searches the Player.log file for the Arena install location"""
     arena_directory = ""
@@ -216,14 +238,22 @@ def retrieve_arena_directory(log_location):
                     if sys.platform == constants.PLATFORM_ID_WINDOWS:
                         # Windows: original regex
                         location = re.findall(r"'(.*?)/Managed'", line, re.DOTALL)
+                        path = location[0] if location else ""
                     else:
-                        # Other platforms: exclude 'X:/...'
-                        location = re.findall(r"'.*?([/][^']+)/Managed'", line)
-                    if location:
-                        path = location[0]
-                        if os.path.exists(path):
-                            arena_directory = path
-                            break
+                        location = re.findall(r"'([^']+)/Managed'", line)
+                        path = location[0] if location else ""
+                        # Wine/Proton logs a drive-letter path ('S:/...').
+                        # Map it through the prefix's dosdevices links.
+                        if re.match(r"^[A-Za-z]:", path):
+                            path = _wine_path_to_unix(path, log_location)
+                    if path and os.path.exists(path):
+                        arena_directory = path
+                        break
+
+        if not arena_directory and sys.platform == constants.PLATFORM_ID_LINUX:
+            fallback = constants.LOCAL_DATA_FOLDER_PATH_LINUX
+            if fallback and os.path.exists(fallback):
+                arena_directory = fallback
 
     except Exception as error:
         logger.error(error)
