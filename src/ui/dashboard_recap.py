@@ -194,8 +194,9 @@ class DraftRecapScreen(ttk.Frame):
         if not taken_cards or len(taken_cards) < 40:
             return
 
-        self.lbl_actual_record.pack_forget()
-        self.btn_17lands_link.pack_forget()
+        if draft_id != getattr(self, "_record_fetched_for", None):
+            self.lbl_actual_record.pack_forget()
+            self.btn_17lands_link.pack_forget()
 
         def get_gihwr(c):
             return float(
@@ -432,8 +433,16 @@ class DraftRecapScreen(ttk.Frame):
         else:
             self.btn_sealed_studio.pack_forget()
 
-        # 9. 17LANDS API FETCH
-        if draft_id:
+        # 9. 17LANDS API FETCH: at most every 5 minutes per draft rather
+        # than on every refresh (the record changes as games are played).
+        import time as _time
+
+        if draft_id and (
+            draft_id != getattr(self, "_record_fetched_for", None)
+            or _time.monotonic() - getattr(self, "_record_fetched_at", 0) > 300
+        ):
+            self._record_fetched_for = draft_id
+            self._record_fetched_at = _time.monotonic()
 
             def fetch_17lands_record():
                 from src.seventeenlands import Seventeenlands

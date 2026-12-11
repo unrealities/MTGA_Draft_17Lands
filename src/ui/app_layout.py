@@ -175,6 +175,9 @@ class AppLayoutManager:
             self.splitter.add(self.bottom_pane, weight=2)
             self.btn_toggle_tabs.config(text="▼ Hide Tabs")
             self.tabs_visible = True
+            controller = getattr(self.app, "controller", None)
+            if controller is not None and hasattr(controller, "refresh_stale_panels"):
+                controller.refresh_stale_panels()
 
     def ensure_tabs_visible(self):
         if not self.tabs_visible:

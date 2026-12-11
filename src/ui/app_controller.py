@@ -31,6 +31,56 @@ class AppController:
         self.orchestrator = app_context.orchestrator
         self.previous_timestamp = 0
         self._update_task_id = None
+        # Tabs whose data changed while they were hidden; refreshed on show.
+        self._stale_panels = set()
+        self._tab_hook_installed = False
+
+    # ------------------------------------------------------------------
+    # Lazy tab refresh. Each pick used to rebuild every bottom tab, which
+    # restarted the deck builder (about a second of CPU per pick once 22
+    # spells are drafted) even when the tab was not on screen.
+    # ------------------------------------------------------------------
+    def _install_tab_hook(self):
+        if self._tab_hook_installed:
+            return
+        notebook = getattr(self.app, "notebook", None)
+        if notebook is None or not hasattr(notebook, "bind"):
+            return
+        try:
+            notebook.bind("<<NotebookTabChanged>>",
+                          lambda e: self.refresh_stale_panels(), add="+")
+            self._tab_hook_installed = True
+        except Exception:
+            pass
+
+    def _panel_visible(self, panel) -> bool:
+        try:
+            if not getattr(self.app, "tabs_visible", True):
+                return False
+            notebook = self.app.notebook
+            return str(notebook.select()) == str(panel)
+        except Exception:
+            # Unknown layout (e.g. tests with mocks): behave as before.
+            return True
+
+    def refresh_panels(self, panels):
+        self._install_tab_hook()
+        for p in panels:
+            if p is None or not hasattr(p, "refresh"):
+                continue
+            if self._panel_visible(p):
+                self._stale_panels.discard(p)
+                try:
+                    p.refresh()
+                except Exception:
+                    logger.debug("Panel refresh failed", exc_info=True)
+            else:
+                self._stale_panels.add(p)
+
+    def refresh_stale_panels(self):
+        if not self._stale_panels:
+            return
+        self.refresh_panels(list(self._stale_panels))
 
     def start_boot_sync(self):
         """Phase 1: Immediate synchronization of critical UI components."""
@@ -61,11 +111,7 @@ class AppController:
         """Phase 2: Population of heavy tabs (Deck Builder, Card Pool)."""
         self.app.vars["status_text"].set("Ready")
 
-        for p in [self.app.panel_taken, self.app.panel_suggest]:
-            try:
-                p.refresh()
-            except Exception:
-                pass
+        self.refresh_panels([self.app.panel_taken, self.app.panel_suggest])
 
         if not self.config.card_data.latest_dataset:
             self.app.notebook.select(self.app.panel_data)
@@ -290,19 +336,38 @@ class AppController:
                 scores,
             )
 
-        # Broadcast refresh downwards
-        for p in [
+        # Refresh the visible tab now; hidden tabs refresh when shown.
+        self.refresh_panels([
             self.app.panel_taken,
             self.app.panel_suggest,
             self.app.panel_custom,
             self.app.panel_compare,
             self.app.panel_tiers,
-        ]:
-            try:
-                if hasattr(p, "refresh"):
-                    p.refresh()
-            except Exception:
-                pass
+        ])
 
         self.app.current_pack_data = pack_cards
         self.app.current_missing_data = missing_cards
+
+        # A new pick makes an open card tooltip stale.
+        if (pk, pi) != getattr(self, "_last_pack_pick", (pk, pi)):
+            try:
+                from src.ui.components import CardToolTip
+
+                CardToolTip.close_active()
+            except Exception:
+                pass
+        self._last_pack_pick = (pk, pi)
+
+        # The loading overlay used to be cleared only by the deck builder, so
+        # it stuck whenever the builder did not run. Clear it here unless a
+        # build is still reporting progress through it.
+        overlay = getattr(self.app, "loading_overlay", None)
+        builder = getattr(self.app, "panel_suggest", None)
+        if overlay is not None and hasattr(overlay, "hide") and not (
+            getattr(builder, "is_building", False) is True
+            and self._panel_visible(builder)
+        ) and not getattr(self.orchestrator, "loading", False):
+            try:
+                overlay.hide()
+            except Exception:
+                pass
