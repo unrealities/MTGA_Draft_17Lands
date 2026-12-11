@@ -15,12 +15,12 @@
 //!   generation check have no use without the worker; [`Dataset::generation`]
 //!   still counts invalidations.
 //! - **IO is injected.** The MTGA SQLite lookup (`_resolve_unknown_id`) and the
-//!   Scryfall request are the [`CardSource`] trait. No SQLite crate is
-//!   available, so the database half is left to the caller;
+//!   Scryfall request are the [`CardSource`] trait.
+//!   [`crate::file_extractor::ArenaDatabase`] is the database half;
 //!   [`ScryfallHttp`] implements the web half with `ureq` (3 s timeout, only
 //!   status 200 counts, as in Python). The `unknown_id_cache` stays here.
-//! - `initialize_card_data` and `extract_types` live in `file_extractor.py`,
-//!   which is not ported yet; private copies are used here.
+//! - `initialize_card_data` and `extract_types` come from
+//!   [`crate::file_extractor`], where Python defines them.
 //! - The in-place edits Python makes to a *shared* dataset card when it fixes
 //!   up basic lands (`resolve_data_by_id`) are done on a copy instead.
 //!   Readers see the same result because `get_data_by_id` applies the same fix.
@@ -46,11 +46,8 @@ use indexmap::{IndexMap, IndexSet};
 use serde_json::{Map, Value, json};
 
 use crate::card::{Card, DeckColorStats, SetFile};
-use crate::constants::{
-    CARD_TYPE_ARTIFACT, CARD_TYPE_CREATURE, CARD_TYPE_ENCHANTMENT, CARD_TYPE_INSTANT,
-    CARD_TYPE_LAND, CARD_TYPE_PLANESWALKER, CARD_TYPE_SORCERY, COLOR_NAMES_DICT, DECK_COLORS,
-    WIN_RATE_FIELDS_DICT, WIN_RATE_OPTIONS,
-};
+use crate::constants::{COLOR_NAMES_DICT, WIN_RATE_FIELDS_DICT, WIN_RATE_OPTIONS};
+use crate::file_extractor::{extract_types, initialize_card_data};
 use crate::paths::Paths;
 use crate::utils::{
     FileIntegrity, check_file_integrity, normalize_color_string, sanitize_card_name,
@@ -157,51 +154,6 @@ pub struct ArchetypeStat {
     pub colors: String,
     pub value: f64,
     pub sample_count: f64,
-}
-
-/// A card as `initialize_card_data` leaves it: zeroed stats for every deck
-/// color, a name, and defaults.
-fn initialize_card_data(card: &mut Card) {
-    let zero = || DeckColorStats {
-        gihwr: Some(0.0),
-        ohwr: Some(0.0),
-        gpwr: Some(0.0),
-        alsa: Some(0.0),
-        iwd: Some(0.0),
-        ata: Some(0.0),
-        ngp: Some(0.0),
-        ngoh: Some(0.0),
-        gih: Some(0.0),
-        gnswr: Some(0.0),
-        ngnd: Some(0.0),
-        gdwr: Some(0.0),
-        ngd: Some(0.0),
-        ..DeckColorStats::default()
-    };
-    card.deck_colors = DECK_COLORS
-        .iter()
-        .map(|color| ((*color).to_string(), zero()))
-        .collect();
-    if card.name.is_none() {
-        card.name = Some("Unknown Card".to_string());
-    }
-}
-
-/// Python `file_extractor.extract_types`.
-fn extract_types(type_line: &str) -> Vec<String> {
-    [
-        CARD_TYPE_CREATURE,
-        CARD_TYPE_PLANESWALKER,
-        CARD_TYPE_LAND,
-        CARD_TYPE_INSTANT,
-        CARD_TYPE_SORCERY,
-        CARD_TYPE_ENCHANTMENT,
-        CARD_TYPE_ARTIFACT,
-    ]
-    .iter()
-    .filter(|t| type_line.contains(**t))
-    .map(|t| (*t).to_string())
-    .collect()
 }
 
 /// Python `Dataset._card_metadata`: the card without its statistics.
