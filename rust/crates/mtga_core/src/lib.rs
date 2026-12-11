@@ -20,6 +20,7 @@ pub mod dataset_selection;
 pub mod limited_sets;
 pub mod logger;
 pub mod notifications;
+pub mod paths;
 pub mod set_metrics;
 pub mod signals;
 pub mod tier_list;
