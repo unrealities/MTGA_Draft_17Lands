@@ -47,12 +47,16 @@ fn descending_by_rating(
     });
 }
 fn trim_non_basic_lands(mut lands: Vec<Card>, needed: i64) -> Vec<Card> {
+    let needed = needed.max(0) as usize;
+    if lands.len() <= needed {
+        return lands;
+    }
     lands.sort_by(|a, b| {
         gihwr(b, "All Decks")
             .partial_cmp(&gihwr(a, "All Decks"))
             .unwrap_or(Ordering::Equal)
     });
-    lands.truncate(needed.max(0) as usize);
+    lands.truncate(needed);
     lands
 }
 fn finish_deck(
@@ -215,7 +219,7 @@ pub fn build_variant_greedy(
     };
     if main.len() < 23 {
         main.extend(valid.into_iter().take((23 - main.len()).min(cap)));
-        if main.len() < 20 {
+        if main.iter().map(Card::count_or_one).sum::<i64>() < 20 {
             return (Vec::new(), None);
         }
     } else if let Some(card) = valid.first() {
@@ -317,11 +321,7 @@ pub fn score_build(
 ) -> (f64, String) {
     let spells: Vec<Card> = deck.iter().filter(|card| !is_land(card)).cloned().collect();
     let pips = crate::mana_cost::mana_color_demand(&spells, colors);
-    let active: Vec<String> = constants::CARD_COLORS
-        .iter()
-        .filter(|color| pips[&color.chars().next().unwrap()] > 0)
-        .map(|color| color.to_string())
-        .collect();
+    let active = active_deck_colors(&pips);
     let main: Vec<String> = colors
         .iter()
         .filter(|color| !splash.contains(color))
@@ -418,14 +418,19 @@ pub fn select_safe_deck_index(final_list: &[DeckSuggestion]) -> Option<usize> {
         .iter()
         .enumerate()
         .filter(|(_, data)| deck_identity_colors(data).len() <= 2)
-        .max_by(|(_, a), (_, b)| {
+        .max_by(|(ia, a), (ib, b)| {
             let complete_a = !a.breakdown.contains("Incomplete Deck");
             let complete_b = !b.breakdown.contains("Incomplete Deck");
             complete_a
                 .cmp(&complete_b)
-                .then_with(|| a.rating.round().total_cmp(&b.rating.round()))
+                .then_with(|| {
+                    a.rating
+                        .round_ties_even()
+                        .total_cmp(&b.rating.round_ties_even())
+                })
                 // `max_by` wants a greater result for fewer displayed colors.
                 .then_with(|| b.colors.len().cmp(&a.colors.len()))
+                .then_with(|| ib.cmp(ia))
         })
         .map(|(index, _)| index)
 }
@@ -480,19 +485,20 @@ impl SuggestionPipeline<'_> {
             splash,
             self.tier_data,
         );
+        let incomplete = breakdown.contains("Incomplete Deck");
         let suggestion = DeckSuggestion {
             archetype_key,
             label_prefix,
             rating,
             record: estimate_record(rating, self.is_bo3),
             sideboard_cards: get_sideboard(self.pool, &deck),
-            deck_cards: deck.clone(),
+            stats: simulate_deck(&deck, self.iterations, 0),
+            deck_cards: deck,
             colors: active,
             identity_colors: identity,
-            breakdown: breakdown.clone(),
-            stats: simulate_deck(&deck, self.iterations, 0),
+            breakdown,
         };
-        if breakdown.contains("Incomplete Deck") {
+        if incomplete {
             self.incomplete.push(suggestion);
         } else {
             self.complete.push(suggestion);
@@ -578,6 +584,7 @@ pub fn suggest_deck_with_iterations(
             && let Some(best) = pipeline
                 .incomplete
                 .iter()
+                .rev()
                 .filter(|data| data.identity_colors.len() <= 2)
                 .max_by(|a, b| a.rating.total_cmp(&b.rating))
         {
@@ -749,6 +756,25 @@ mod tests {
             make(45.0, &["B", "G"], &["B", "G"], "Solid"),
         ];
         assert_eq!(select_safe_deck_index(&suggestions), Some(2));
+    }
+
+    #[test]
+    fn safe_index_keeps_the_first_deck_on_equal_rounded_rating() {
+        let suggestion = DeckSuggestion {
+            archetype_key: "BG".into(),
+            label_prefix: "Consistent".into(),
+            rating: 44.1,
+            record: String::new(),
+            deck_cards: Vec::new(),
+            sideboard_cards: Vec::new(),
+            colors: vec!["B".into(), "G".into()],
+            identity_colors: vec!["B".into(), "G".into()],
+            breakdown: String::new(),
+            stats: None,
+        };
+        let mut later = suggestion.clone();
+        later.rating = 44.5;
+        assert_eq!(select_safe_deck_index(&[suggestion, later]), Some(0));
     }
 
     #[test]
