@@ -95,8 +95,8 @@ fn invalid(message: impl Into<String>) -> DatasetError {
     DatasetError::Invalid(message.into())
 }
 
-/// The network calls the sync makes. Tests pass a fake; the app passes the real
-/// HTTP implementation, which is not written yet (see the module docs).
+/// The network calls the sync makes. Tests pass a fake; production callers can
+/// pass the real HTTP implementation, [`HttpFetcher`].
 pub trait DatasetFetcher {
     /// GETs `url` and parses the body as JSON. A non-success HTTP status is an
     /// error, as with `raise_for_status()`.
