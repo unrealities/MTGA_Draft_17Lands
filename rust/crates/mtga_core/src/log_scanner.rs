@@ -979,7 +979,7 @@ impl ArenaScanner {
         let upper_sections: Vec<String> = event_sections.iter().map(|s| s.to_uppercase()).collect();
         let mut event_set: Vec<String> = Vec::new();
         let mut candidates: Vec<_> = self.set_list.data.values().collect();
-        candidates.sort_by(|a, b| b.set_code.chars().count().cmp(&a.set_code.chars().count()));
+        candidates.sort_by_key(|set| Reverse(set.set_code.chars().count()));
         for info in candidates {
             if info.set_code.is_empty() {
                 continue;
