@@ -64,13 +64,15 @@ impl MtgaApp {
         match self.ui.tab {
             Tab::Datasets => self.datasets_tab(ui),
             Tab::CardPool => self.pool_tab(ui),
-            Tab::DeckBuilder => placeholder(
+            Tab::DeckBuilder => self.deck_panel.show(
                 ui,
-                "Deck builder: waiting for the deck scorer and builder port.",
+                &self.analysis.pool,
+                self.session.as_ref().map(crate::session::Session::metrics),
+                &self.snapshot.event,
             ),
             Tab::CustomDeck => placeholder(ui, "Custom deck: not started."),
             Tab::Comparisons => placeholder(ui, "Comparisons: not started."),
-            Tab::TierLists => placeholder(ui, "Tier lists: waiting for the tier_list port."),
+            Tab::TierLists => placeholder(ui, "Tier lists are not yet wired into this window."),
         }
     }
 
@@ -89,7 +91,7 @@ impl MtgaApp {
         if self.files.is_empty() {
             placeholder(
                 ui,
-                "No dataset files found in the Sets folder. Downloading comes with the dataset updater port.",
+                "No local dataset files found. The desktop downloader isn't wired up yet.",
             );
             return;
         }

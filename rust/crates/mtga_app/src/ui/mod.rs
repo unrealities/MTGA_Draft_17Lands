@@ -4,6 +4,7 @@
 //! Layout follows the Python dashboard: top bar, current-pack table with the
 //! seen-cards tracker below it, a collapsible sidebar, and bottom tabs.
 
+mod deck_panel;
 mod overlay;
 mod pack_table;
 mod sidebar;
@@ -70,6 +71,7 @@ pub struct MtgaApp {
     overlay: bool,
     players: i64,
     cards_per_pick: i64,
+    deck_panel: deck_panel::DeckPanel,
     source: Box<dyn DraftSource>,
     demo: Option<DemoOptions>,
     snapshot: DraftSnapshot,
@@ -96,6 +98,7 @@ impl MtgaApp {
             overlay: config.overlay,
             players: 8,
             cards_per_pick: 1,
+            deck_panel: deck_panel::DeckPanel::default(),
             source: Box::new(WaitingSource::default()),
             demo: config.demo,
             snapshot: DraftSnapshot::default(),
@@ -121,6 +124,7 @@ impl MtgaApp {
             return;
         }
         let (tx, rx) = mpsc::channel();
+        self.deck_panel.invalidate_dataset();
         let (worker_path, ctx) = (path.to_path_buf(), ctx.clone());
         std::thread::spawn(move || {
             let _ = tx.send(Session::load(&worker_path));
@@ -199,6 +203,7 @@ impl MtgaApp {
                     // Never score a different event against stale statistics.
                     self.current = None;
                     self.session = None;
+                    self.deck_panel.invalidate_dataset();
                     self.loading = None;
                     self.error = None;
                     if let Some(path) = update.dataset {

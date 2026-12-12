@@ -92,6 +92,10 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn metrics(&self) -> &SetMetrics {
+        &self.metrics
+    }
+
     /// Load a dataset file and compute its set metrics.
     pub fn load(path: &Path) -> Result<Self, String> {
         let mut dataset = Dataset::detached(false, None);

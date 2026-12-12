@@ -64,7 +64,8 @@ The core includes Arena log parsing and state recovery, Proton path and Arena
 database discovery, dataset loading/selection/sync, the 17Lands client, pick
 recommendations, and deck-scoring, construction and simulation primitives.
 The desktop app can demonstrate a draft or show a live pack and picked pool with
-a matching local dataset. It is not a drop-in replacement for the Python app:
+a matching local dataset, and generate read-only deck suggestions. It is not a
+drop-in replacement for the Python app:
 the desktop does not yet wire in missing-card resolution from Arena's database,
 dataset downloads, or deck and Sealed editing.
 
