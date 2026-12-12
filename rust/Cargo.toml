@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/mtga_core"]
+members = ["crates/mtga_core", "crates/mtga_app"]
 
 [workspace.package]
 edition = "2024"

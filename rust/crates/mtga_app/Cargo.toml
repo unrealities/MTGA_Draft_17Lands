@@ -1,0 +1,20 @@
+[package]
+name = "mtga_app"
+description = "egui front end of the MTGA Draft Tool"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mtga_core = { path = "../mtga_core" }
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+egui_extras = { version = "0.38", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+ureq = { version = "3" }
+indexmap.workspace = true
+log = "0.4"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+serde_json.workspace = true
