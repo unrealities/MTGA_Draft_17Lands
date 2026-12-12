@@ -95,6 +95,19 @@ and format and does not substitute stats from a different format. Always use a
 separate Rust state directory, not the Python app data directory. The window
 reports picks; only Arena can make them.
 
+### Compact overlay on Sway
+
+Add `--overlay` to the live-log command for a read-only view of the current
+pack and pool count. The window does not request global always-on-top behavior.
+To make it float on Sway, add this rule to your Sway config if desired:
+
+```sway
+for_window [app_id="^mtga-draft-tool-overlay$"] floating enable, sticky enable
+```
+
+The rule only targets the compact Wayland window, not the main dashboard.
+Floating and workspace behavior still need verification in a live Sway session.
+
 ### Check scanner replay parity
 
 From the repository root, with the Python app's virtual environment:

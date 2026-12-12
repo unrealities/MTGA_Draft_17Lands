@@ -4,6 +4,7 @@
 //! Layout follows the Python dashboard: top bar, current-pack table with the
 //! seen-cards tracker below it, a collapsible sidebar, and bottom tabs.
 
+mod overlay;
 mod pack_table;
 mod sidebar;
 mod tabs;
@@ -40,6 +41,7 @@ pub struct Config {
     /// `Some` runs the demo draft; `None` waits for a real source.
     pub demo: Option<DemoOptions>,
     pub live: Option<live::Config>,
+    pub overlay: bool,
     pub image_dir: PathBuf,
 }
 
@@ -65,6 +67,7 @@ pub struct MtgaApp {
     error: Option<String>,
     live_note: Option<String>,
     live: Option<LiveDraft>,
+    overlay: bool,
     players: i64,
     cards_per_pick: i64,
     source: Box<dyn DraftSource>,
@@ -90,6 +93,7 @@ impl MtgaApp {
             error: None,
             live_note: None,
             live,
+            overlay: config.overlay,
             players: 8,
             cards_per_pick: 1,
             source: Box::new(WaitingSource::default()),
@@ -240,6 +244,10 @@ impl eframe::App for MtgaApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_source(ui.ctx());
         self.poll_loading();
+        if self.overlay {
+            egui::CentralPanel::default().show(ui, |ui| self.overlay(ui));
+            return;
+        }
         let chrome = Frame::new()
             .fill(theme::BG_PANEL)
             .inner_margin(Margin::symmetric(10, 6));

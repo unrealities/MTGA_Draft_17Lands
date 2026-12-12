@@ -12,6 +12,7 @@ Options:
   --log <Player.log>     Watch an Arena log without writing to it; requires
                          --state-dir and cannot be combined with --demo
   --state-dir <DIR>      Separate scratch/data folder for Rust live draft state
+  --overlay             Use the compact draft view and a distinct Wayland app ID
   --pool <N>             Cards already picked when the demo starts (default 6)
   --seed <N>             Seed for the demo's random packs (default: from the clock)
   --sets-dir <DIR>       Folder with dataset files (default: the demo file's folder,
@@ -23,6 +24,7 @@ pub struct Args {
     pub demo: Option<PathBuf>,
     pub log: Option<PathBuf>,
     pub state_dir: Option<PathBuf>,
+    pub overlay: bool,
     pub pool: Option<usize>,
     pub seed: Option<u64>,
     pub sets_dir: Option<PathBuf>,
@@ -42,6 +44,7 @@ impl Args {
                 "--demo" => parsed.demo = Some(value("--demo")?.into()),
                 "--log" => parsed.log = Some(value("--log")?.into()),
                 "--state-dir" => parsed.state_dir = Some(value("--state-dir")?.into()),
+                "--overlay" => parsed.overlay = true,
                 "--sets-dir" => parsed.sets_dir = Some(value("--sets-dir")?.into()),
                 "--pool" => {
                     let n: usize = value("--pool")?
@@ -110,8 +113,16 @@ mod tests {
         assert!(parse(&["--log", "Player.log"]).is_err());
         assert!(parse(&["--state-dir", "rust-state"]).is_err());
         assert!(parse(&["--log", "a", "--state-dir", "b", "--demo", "c"]).is_err());
-        let args = parse(&["--log", "Player.log", "--state-dir", "rust-state"]).unwrap();
+        let args = parse(&[
+            "--log",
+            "Player.log",
+            "--state-dir",
+            "rust-state",
+            "--overlay",
+        ])
+        .unwrap();
         assert_eq!(args.log, Some("Player.log".into()));
         assert_eq!(args.state_dir, Some("rust-state".into()));
+        assert!(args.overlay);
     }
 }

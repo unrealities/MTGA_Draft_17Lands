@@ -132,7 +132,7 @@ impl MtgaApp {
                             .unwrap_or_default();
                         ui.add(Label::new(RichText::new(name).color(theme::TEXT_MUTED)).truncate());
                     });
-                    if row.response().double_clicked() {
+                    if self.live.is_none() && row.response().double_clicked() {
                         load = Some(file.path.clone());
                     }
                 });

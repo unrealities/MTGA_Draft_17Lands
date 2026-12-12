@@ -82,17 +82,27 @@ fn main() -> eframe::Result {
             seed,
         }),
         live,
+        overlay: args.overlay,
         // The image cache is disposable and is created lazily only after an
         // explicitly loaded dataset asks for a card image.
         image_dir: std::env::temp_dir().join("mtga-draft-tool-card-images"),
     };
 
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
+    let viewport = if args.overlay {
+        egui::ViewportBuilder::default()
+            .with_title("MTGA Draft Overlay")
+            .with_app_id("mtga-draft-tool-overlay")
+            .with_inner_size([410.0, 500.0])
+            .with_min_inner_size([310.0, 260.0])
+    } else {
+        egui::ViewportBuilder::default()
             .with_title("MTGA Draft Tool")
             .with_app_id("mtga-draft-tool")
             .with_inner_size([1280.0, 800.0])
-            .with_min_inner_size([760.0, 480.0]),
+            .with_min_inner_size([760.0, 480.0])
+    };
+    let options = eframe::NativeOptions {
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
