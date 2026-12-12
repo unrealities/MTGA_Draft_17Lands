@@ -16,8 +16,8 @@
 //! read.
 //!
 //! Deviations from Python:
-//! - Python's module-level side effect (creating `Logs/`) happens in
-//!   [`ArenaScanner::new`], with `Tier/` for the tier-list folder.
+//! - [`ArenaScanner::new`] creates `Logs/`, `Temp/` (for recovery state),
+//!   and `Tier/` rather than relying on Python startup side effects.
 //! - Paths come from a [`Paths`] instead of the `constants` globals.
 //! - `set_list` is a [`SetDictionary`]; Python duck-types it.
 //! - The draft log (`logging.getLogger("draftLog")`) is a [`DraftLog`] owned by
@@ -491,7 +491,8 @@ impl ArenaScanner {
         paths: &Paths,
         options: ScannerOptions,
     ) -> Self {
-        // Python module import creates these folders.
+        // Unlike Python's app startup, constructing a scanner is sufficient
+        // to initialize its log and recovery-state directories.
         let _ = fs::create_dir_all(paths.draft_log_folder());
         let temp_folder = paths.temp_folder();
         let _ = fs::create_dir_all(&temp_folder);
@@ -735,6 +736,7 @@ impl ArenaScanner {
                 let _ = fs::remove_file(&self.state_file);
             }
             self.set_data.clear();
+            self.metrics_cache = None;
         }
 
         self.draft_type = LIMITED_TYPE_UNKNOWN;
