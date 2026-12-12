@@ -4,6 +4,7 @@ mod catalog;
 mod cli;
 mod draft;
 mod images;
+mod live;
 mod session;
 mod theme;
 mod ui;
@@ -12,6 +13,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use eframe::egui;
+use mtga_core::paths::Paths;
 
 fn main() -> eframe::Result {
     let args = match cli::Args::parse(std::env::args().skip(1)) {
@@ -28,7 +30,7 @@ fn main() -> eframe::Result {
 
     // Do not open the Python app's data directory implicitly. An explicit demo
     // or sets directory is the user's opt-in to loading local data; otherwise
-    // we start offline and wait for a future live scanner integration.
+    // we start offline in waiting mode.
     let sets_dir: Option<PathBuf> = args.sets_dir.clone().or_else(|| {
         args.demo.as_ref().and_then(|p| p.parent()).map(|p| {
             if p.as_os_str().is_empty() {
@@ -64,6 +66,14 @@ fn main() -> eframe::Result {
             .duration_since(UNIX_EPOCH)
             .map_or(1, |d| d.as_nanos() as u64)
     });
+    let live = args
+        .log
+        .zip(args.state_dir)
+        .map(|(log, state)| live::Config {
+            log,
+            state_paths: Paths::new(&state, &state),
+            files: files.clone(),
+        });
     let config = ui::Config {
         files,
         initial: args.demo.clone(),
@@ -71,6 +81,7 @@ fn main() -> eframe::Result {
             pool: args.pool.unwrap_or(cli::DEFAULT_POOL),
             seed,
         }),
+        live,
         // The image cache is disposable and is created lazily only after an
         // explicitly loaded dataset asks for a card image.
         image_dir: std::env::temp_dir().join("mtga-draft-tool-card-images"),

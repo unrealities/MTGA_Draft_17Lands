@@ -18,6 +18,7 @@ use eframe::egui::{self, Frame, Margin, Panel};
 use crate::catalog::{self, DatasetFile};
 use crate::draft::{DemoDraft, DraftSnapshot, DraftSource, WaitingSource};
 use crate::images::ImageCache;
+use crate::live::{self, LiveDraft};
 use crate::session::{Analysis, Session};
 use crate::theme;
 
@@ -38,6 +39,7 @@ pub struct Config {
     pub initial: Option<PathBuf>,
     /// `Some` runs the demo draft; `None` waits for a real source.
     pub demo: Option<DemoOptions>,
+    pub live: Option<live::Config>,
     pub image_dir: PathBuf,
 }
 
@@ -61,6 +63,10 @@ pub struct MtgaApp {
     session: Option<Session>,
     loading: Option<Loading>,
     error: Option<String>,
+    live_note: Option<String>,
+    live: Option<LiveDraft>,
+    players: i64,
+    cards_per_pick: i64,
     source: Box<dyn DraftSource>,
     demo: Option<DemoOptions>,
     snapshot: DraftSnapshot,
@@ -72,12 +78,20 @@ pub struct MtgaApp {
 impl MtgaApp {
     pub fn new(cc: &eframe::CreationContext<'_>, config: Config) -> Self {
         theme::apply(&cc.egui_ctx);
+        let live = config.live.map(|options| {
+            let ctx = cc.egui_ctx.clone();
+            LiveDraft::spawn(options, move || ctx.request_repaint())
+        });
         let mut app = Self {
             files: config.files,
             current: None,
             session: None,
             loading: None,
             error: None,
+            live_note: None,
+            live,
+            players: 8,
+            cards_per_pick: 1,
             source: Box::new(WaitingSource::default()),
             demo: config.demo,
             snapshot: DraftSnapshot::default(),
@@ -170,7 +184,27 @@ impl MtgaApp {
         }
     }
 
-    fn poll_source(&mut self) {
+    fn poll_source(&mut self, ctx: &egui::Context) {
+        if let Some(live) = &self.live {
+            if let Some(update) = live.poll() {
+                self.snapshot = update.snapshot;
+                self.players = update.players;
+                self.cards_per_pick = update.cards_per_pick;
+                self.live_note = update.note;
+                if self.current != update.dataset {
+                    // Never score a different event against stale statistics.
+                    self.current = None;
+                    self.session = None;
+                    self.loading = None;
+                    self.error = None;
+                    if let Some(path) = update.dataset {
+                        self.load_dataset(ctx, &path);
+                    }
+                }
+                self.reanalyze();
+            }
+            return;
+        }
         if let Some(snapshot) = self.source.poll() {
             self.snapshot = snapshot;
             self.reanalyze();
@@ -180,7 +214,7 @@ impl MtgaApp {
     fn reanalyze(&mut self) {
         self.ui.selected = None;
         self.analysis = match &mut self.session {
-            Some(session) => session.analyze(&self.snapshot),
+            Some(session) => session.analyze(&self.snapshot, self.cards_per_pick, self.players),
             None => Analysis::default(),
         };
     }
@@ -204,8 +238,8 @@ impl MtgaApp {
 
 impl eframe::App for MtgaApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.poll_source(ui.ctx());
         self.poll_loading();
-        self.poll_source();
         let chrome = Frame::new()
             .fill(theme::BG_PANEL)
             .inner_margin(Margin::symmetric(10, 6));

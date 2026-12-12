@@ -19,8 +19,6 @@ use crate::draft::DraftSnapshot;
 pub const ALL_DECKS: &str = "All Decks";
 /// Highest mana value that gets its own bar in the curve; more is lumped in.
 pub const CURVE_MAX: usize = 7;
-/// Players at the table; the advisor uses it for the wheel chance.
-const NUMBER_OF_PLAYERS: i64 = 8;
 
 /// The 17Lands numbers of one card in one archetype.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -122,7 +120,12 @@ impl Session {
     }
 
     /// Resolve the snapshot's ids and run the advisor over the pack.
-    pub fn analyze(&mut self, snapshot: &DraftSnapshot) -> Analysis {
+    pub fn analyze(
+        &mut self,
+        snapshot: &DraftSnapshot,
+        cards_per_pick: i64,
+        players: i64,
+    ) -> Analysis {
         let pool_cards: Vec<Card> = self
             .dataset
             .get_data_by_id(&snapshot.pool)
@@ -147,8 +150,8 @@ impl Session {
             &pack_cards,
             snapshot.pick_number,
             snapshot.pack_number,
-            1,
-            NUMBER_OF_PLAYERS,
+            cards_per_pick,
+            players,
         );
         let archetype = advisor.main_archetype.as_str();
         let rows = recs
@@ -283,7 +286,7 @@ mod tests {
             pack: ["1000", "1010", "1019", "1005"].map(String::from).to_vec(),
             ..DraftSnapshot::default()
         };
-        let analysis = session.analyze(&snapshot);
+        let analysis = session.analyze(&snapshot, 1, 8);
         assert_eq!(analysis.rows.len(), 4);
         assert_eq!(analysis.rows[0].id, "1019", "highest win rate first");
         assert!(
@@ -308,7 +311,7 @@ mod tests {
             pack: ["1000", "424242"].map(String::from).to_vec(),
             ..DraftSnapshot::default()
         };
-        let analysis = session.analyze(&snapshot);
+        let analysis = session.analyze(&snapshot, 1, 8);
         assert_eq!(analysis.rows.len(), 1);
         assert_eq!(analysis.unknown_ids, 1);
     }
@@ -326,7 +329,7 @@ mod tests {
                 .to_vec(),
             ..DraftSnapshot::default()
         };
-        let analysis = session.analyze(&snapshot);
+        let analysis = session.analyze(&snapshot, 1, 8);
         assert_eq!(analysis.pool_size, 6);
         assert_eq!(analysis.pool.len(), 5);
         let doubled = analysis.pool.iter().find(|e| e.count == 2).unwrap();
@@ -346,7 +349,7 @@ mod tests {
         let (_dir, mut session) = session();
         let mut demo = DemoDraft::new(session.draftable_ids(), "PremierDraft", 3, 11);
         let snap = demo.poll().unwrap();
-        let analysis = session.analyze(&snap);
+        let analysis = session.analyze(&snap, 1, 8);
         assert_eq!(analysis.rows.len(), snap.pack.len());
         assert_eq!(analysis.pool_size, 3);
     }

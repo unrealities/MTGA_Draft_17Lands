@@ -22,7 +22,9 @@ impl MtgaApp {
         ui.horizontal_wrapped(|ui| {
             self.status(ui);
             ui.separator();
-            self.selectors(ui);
+            if self.live.is_none() {
+                self.selectors(ui);
+            }
             ui.separator();
             self.demo_controls(ui);
         });
@@ -30,6 +32,9 @@ impl MtgaApp {
 
     fn status(&self, ui: &mut Ui) {
         let (color, text) = match self.snapshot.status {
+            DraftStatus::Drafting if self.snapshot.pack_number == 0 => {
+                (theme::SUCCESS, self.snapshot.event.clone())
+            }
             DraftStatus::Drafting => (
                 theme::SUCCESS,
                 format!(
@@ -42,7 +47,11 @@ impl MtgaApp {
         };
         dot(ui, color);
         ui.label(RichText::new(text).strong().color(color));
-        ui.label(RichText::new(self.source.describe()).color(theme::TEXT_MUTED));
+        let source = self.live.as_ref().map_or_else(
+            || self.source.describe(),
+            |live| format!("Arena log: {}", live.log.display()),
+        );
+        ui.label(RichText::new(source).color(theme::TEXT_MUTED));
         if let Some(file) = self.current_file() {
             ui.label(RichText::new(file.label()).color(theme::TEXT_MUTED));
         }
@@ -51,6 +60,9 @@ impl MtgaApp {
         }
         if let Some(err) = &self.error {
             ui.label(RichText::new(format!("⚠ {err}")).color(theme::ERROR));
+        }
+        if let Some(note) = &self.live_note {
+            ui.label(RichText::new(note).color(theme::WARNING));
         }
     }
 
