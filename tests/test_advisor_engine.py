@@ -407,3 +407,153 @@ def test_pack_one_has_no_off_color_penalty(mock_metrics):
     # From pack 2 it applies as before.
     card = {"colors": ["B"], "mana_cost": "{1}{B}"}
     assert advisor._calculate_castability_v5(card, 2, 1, 0.0) == (0.05, "Off-Color")
+
+
+# --- Value to the deck (DraftAdvisor._add_deck_value) ---
+
+
+def _card(name, color, gihwr, cmc=3):
+    return {
+        "name": name,
+        "colors": [color],
+        "mana_cost": "{%d}{%s}" % (cmc - 1, color),
+        "cmc": cmc,
+        "types": ["Creature"],
+        "deck_colors": {"All Decks": {"gihwr": gihwr}},
+    }
+
+
+DECK_VALUE_PACK = [
+    _card("Alpha", "W", 60.0),
+    _card("Beta", "U", 57.0),
+    _card("Gamma", "B", 54.0),
+    _card("Delta", "R", 51.0),
+]
+
+
+@pytest.fixture
+def deck_values(monkeypatch):
+    """Replace the deck values with fixed ones; returns the calls made."""
+    monkeypatch.setattr(DraftAdvisor, "_deck_value_memo", (None, None, None))
+    calls, values = [], {}
+
+    def fake(pack, pool, metrics):
+        calls.append([c["name"] for c in pack])
+        return dict(values)
+
+    monkeypatch.setattr("src.advisor.engine.marginal_values", fake)
+    return calls, values
+
+
+def _scores(metrics, pack, weight, monkeypatch, pool=()):
+    monkeypatch.setattr(DraftAdvisor, "DECK_VALUE_WEIGHT", weight)
+    recs = DraftAdvisor(metrics, list(pool)).evaluate_pack(pack, 3)
+    return {r.card_name: r for r in recs}, recs
+
+
+def test_deck_value_moves_scores_by_pack_sd_times_z(mock_metrics, deck_values, monkeypatch):
+    import statistics
+
+    _, values = deck_values
+    values.update({"Alpha": 0.0, "Beta": 1.0, "Gamma": 2.0, "Delta": 5.0})
+    main, _ = _scores(mock_metrics, DECK_VALUE_PACK, 0.0, monkeypatch)
+    blended, recs = _scores(mock_metrics, DECK_VALUE_PACK, 1.0, monkeypatch)
+
+    sd_main = statistics.pstdev(r.contextual_score for r in main.values())
+    mean_v = statistics.fmean(values.values())
+    sd_v = statistics.pstdev(values.values())
+    for name, rec in blended.items():
+        shift = sd_main * (values[name] - mean_v) / sd_v
+        assert rec.contextual_score == pytest.approx(
+            main[name].contextual_score + shift, abs=0.05
+        )
+        # A reason names value to the deck once it moves the card 5 points.
+        named = any("for the deck" in reason for reason in rec.reasoning)
+        assert named == (abs(shift) >= DraftAdvisor.ARCH_REASON_POINTS)
+    assert [r.contextual_score for r in recs] == sorted(
+        (r.contextual_score for r in recs), reverse=True
+    )
+
+
+def test_deck_value_without_spread_keeps_scores(mock_metrics, deck_values, monkeypatch):
+    _, values = deck_values
+    values.update({c["name"]: 0.7 for c in DECK_VALUE_PACK})
+    main, _ = _scores(mock_metrics, DECK_VALUE_PACK, 0.0, monkeypatch)
+    blended, _ = _scores(mock_metrics, DECK_VALUE_PACK, 1.0, monkeypatch)
+    assert {n: r.contextual_score for n, r in blended.items()} == {
+        n: r.contextual_score for n, r in main.items()
+    }
+    assert all(r.reasoning == main[n].reasoning for n, r in blended.items())
+
+
+def test_deck_value_duplicates_share_a_shift(mock_metrics, deck_values, monkeypatch):
+    _, values = deck_values
+    values.update({"Alpha": 0.0, "Beta": 3.0})
+    pack = [DECK_VALUE_PACK[0], DECK_VALUE_PACK[1], DECK_VALUE_PACK[1]]
+    main, _ = _scores(mock_metrics, pack, 0.0, monkeypatch)
+    _, recs = _scores(mock_metrics, pack, 1.0, monkeypatch)
+    betas = [r.contextual_score for r in recs if r.card_name == "Beta"]
+    assert len(betas) == 2 and betas[0] == betas[1]
+    assert betas[0] > main["Beta"].contextual_score
+
+
+def test_deck_value_card_without_a_value_keeps_its_score(
+    mock_metrics, deck_values, monkeypatch
+):
+    _, values = deck_values
+    values.update({"Alpha": 0.0, "Beta": 1.0, "Gamma": 2.0})  # no Delta
+    main, _ = _scores(mock_metrics, DECK_VALUE_PACK, 0.0, monkeypatch)
+    blended, _ = _scores(mock_metrics, DECK_VALUE_PACK, 1.0, monkeypatch)
+    assert blended["Delta"].contextual_score == main["Delta"].contextual_score
+    assert blended["Gamma"].contextual_score > main["Gamma"].contextual_score
+
+
+def test_deck_value_error_keeps_scores(mock_metrics, monkeypatch):
+    monkeypatch.setattr(DraftAdvisor, "_deck_value_memo", (None, None, None))
+
+    def broken(*args):
+        raise ValueError("no build")
+
+    monkeypatch.setattr("src.advisor.engine.marginal_values", broken)
+    main, _ = _scores(mock_metrics, DECK_VALUE_PACK, 0.0, monkeypatch)
+    blended, _ = _scores(mock_metrics, DECK_VALUE_PACK, 1.0, monkeypatch)
+    assert {n: r.contextual_score for n, r in blended.items()} == {
+        n: r.contextual_score for n, r in main.items()
+    }
+
+
+def test_deck_value_is_worked_out_once_a_pick(mock_metrics, deck_values, monkeypatch):
+    calls, values = deck_values
+    values.update({"Alpha": 0.0, "Beta": 1.0})
+    pool = [DECK_VALUE_PACK[2]]
+    first, _ = _scores(mock_metrics, DECK_VALUE_PACK, 1.0, monkeypatch, pool)
+    again, _ = _scores(mock_metrics, DECK_VALUE_PACK, 1.0, monkeypatch, pool)
+    assert len(calls) == 1
+    assert {n: r.contextual_score for n, r in again.items()} == {
+        n: r.contextual_score for n, r in first.items()
+    }
+    _scores(mock_metrics, DECK_VALUE_PACK[:3], 1.0, monkeypatch, pool)
+    _scores(mock_metrics, DECK_VALUE_PACK[:3], 1.0, monkeypatch, pool + pool)
+    assert len(calls) == 3
+
+
+def test_deck_value_favors_the_pools_colors(monkeypatch):
+    """With the real builders: of two equal cards, the one in the pool's
+    colors gains more than the one outside them."""
+    from src.advisor.deck_value import marginal_values
+
+    monkeypatch.setattr(DraftAdvisor, "_deck_value_memo", (None, None, None))
+    metrics = MagicMock()
+    metrics.get_metrics.return_value = (55.0, 4.0)
+    pool = [_card(f"White {i}", "W", 58.0, 2 + i % 4) for i in range(10)] + [
+        _card(f"Blue {i}", "U", 58.0, 2 + i % 4) for i in range(10)
+    ]
+    pack = [_card("On Color", "W", 58.0), _card("Off Color", "R", 58.0)]
+    values = marginal_values(pack, pool, metrics)
+    assert values["On Color"] > values["Off Color"]
+
+    main, _ = _scores(metrics, pack, 0.0, monkeypatch, pool)
+    blended, recs = _scores(metrics, pack, 1.0, monkeypatch, pool)
+    gain = {n: blended[n].contextual_score - main[n].contextual_score for n in main}
+    assert gain["On Color"] > gain["Off Color"]
+    assert recs[0].card_name == "On Color"

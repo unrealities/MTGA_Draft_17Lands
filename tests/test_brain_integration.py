@@ -16,6 +16,7 @@ from src.log_scanner import ArenaScanner
 from src.configuration import Configuration
 from src.limited_sets import SetDictionary, SetInfo
 from src import constants
+from src.advisor.engine import DraftAdvisor
 from src.utils import Result
 from src.constants import BASE_DIR
 
@@ -149,8 +150,12 @@ class TestBrainIntegration:
 
         root.destroy()
 
-    def test_pro_logic_scenarios(self, env):
+    def test_pro_logic_scenarios(self, env, monkeypatch):
         app, log, root = env["app"], env["log"], env["root"]
+        # This checks the castability rules alone. Value to the deck has its
+        # own tests (test_advisor_engine.py): the scanner wipes this pool as
+        # stale, and for an empty pool it rightly prefers the 68% card.
+        monkeypatch.setattr(DraftAdvisor, "DECK_VALUE_WEIGHT", 0.0)
 
         # 1. Establish Green Lane with a Black splash option
         # 3 Green Hulks + 1 BG Dual Land

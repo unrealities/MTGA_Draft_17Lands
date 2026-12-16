@@ -9,6 +9,7 @@ import math
 import numpy as np
 from typing import List, Dict, Any, Tuple
 from src.advisor.schema import Recommendation
+from src.advisor.deck_value import marginal_values
 from src import constants
 from src.card_utils import get_functional_cmc
 from src.advisor.mana_base import count_fixing, is_castable
@@ -41,6 +42,15 @@ class DraftAdvisor:
     # Name the archetype in a card's reasons once it moves the card's score by
     # this many points (15 points is one standard deviation of win rate).
     ARCH_REASON_POINTS = 5.0
+    # Add each card's value to the deck: how much it raises the deck score of
+    # the pool's best quick build (src/advisor/deck_value.py). Its z over the
+    # pack's distinct cards moves the card by this many SDs of the pack's
+    # scores. Replaying 19 sets with ratings held out from the judge, weight 1
+    # raised the simulated decks' win rate by 0.8 points (45 SEs) and left how
+    # well picks match drafters' unchanged.
+    DECK_VALUE_WEIGHT = 1.0
+    # The last pick's values: the app refreshes advice more than once a pick.
+    _deck_value_memo = (None, None, None)
 
     def __init__(self, set_metrics, taken_cards: List[Dict]):
         self.metrics = set_metrics
@@ -210,7 +220,57 @@ class DraftAdvisor:
                 logger.warning(f"Advisor error: {e}")
                 continue
 
+        self._add_deck_value(recommendations, pack_cards)
         return sorted(recommendations, key=lambda x: x.contextual_score, reverse=True)
+
+    def _add_deck_value(self, recommendations, pack_cards):
+        """Move each recommendation by its card's value to the deck (in place).
+
+        score + DECK_VALUE_WEIGHT × SD(scores) × z(value), with the SD and the
+        z taken over the pack's distinct cards. A pack whose cards all add the
+        same keeps its scores."""
+        scores = {}
+        for rec in recommendations:
+            scores.setdefault(rec.card_name, rec.contextual_score)
+        if len(scores) < 2 or not self.DECK_VALUE_WEIGHT:
+            return
+        try:
+            values = self._deck_values(pack_cards)
+        except Exception as e:
+            logger.warning(f"Deck value error: {e}")
+            return
+        values = {n: values[n] for n in scores if n in values}
+        if len(values) < 2:
+            return
+        spread = statistics.pstdev(values.values())
+        if spread <= 0:
+            return
+        mean = statistics.fmean(values.values())
+        step = self.DECK_VALUE_WEIGHT * (statistics.pstdev(scores.values()) or 1.0)
+        for rec in recommendations:
+            shift = step * (values.get(rec.card_name, mean) - mean) / spread
+            rec.contextual_score = round(rec.contextual_score + shift, 1)
+            if abs(shift) >= self.ARCH_REASON_POINTS:
+                word = "Better" if shift > 0 else "Worse"
+                rec.reasoning.append(f"{word} for the deck ({shift:+.1f})")
+
+    def _deck_values(self, pack_cards):
+        """{card name: value to the deck} for the pack, from the memo if the
+        pick is the last one asked about."""
+        key = (
+            tuple(str(c.get("name", "")) for c in self.pool),
+            tuple(str(c.get("name", "")) for c in pack_cards),
+        )
+        metrics, memo_key, values = DraftAdvisor._deck_value_memo
+        if metrics is not self.metrics or memo_key != key:
+            values = {
+                str(name).strip(): value
+                for name, value in marginal_values(
+                    pack_cards, self.pool, self.metrics
+                ).items()
+            }
+            DraftAdvisor._deck_value_memo = (self.metrics, key, values)
+        return values
 
     def _identify_main_colors(self) -> Tuple[List[str], Dict[str, float]]:
         color_weights, color_counts = (

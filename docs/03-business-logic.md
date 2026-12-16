@@ -82,7 +82,19 @@ The app parses Scryfall community tags to understand a card's functional role. T
 
 ---
 
-## 9. Interactive Deck Building & AI Optimization
+## 9. Value to the Deck
+
+The score also asks how much each card would add to the deck the pool can make.
+
+- **Deck value:** V(pool) is the deck score (section 10C) of the best of Suggest Deck's quick builds for the pool. These are the consistency, curve and greedy builds for each leading color pair, plus the soup build. Splash colors are priced as Suggest Deck prices them. A card's value to the deck is V(pool + card) − V(pool).
+- **Early picks:** Until the pool is full, it is padded with stand-in cards so the builds always have about 23 spells to choose from. There are `round(23 × (41 − cards taken) / 42)` of them: 22 at the first pick, none at the last. Each is a colorless 3-mana creature rated at the set's average GIH WR. Early on, a card adds value when it beats an average card and fits the pool's colors; the padding fades out as real cards replace it.
+- **Blend:** Each card's score moves by its value's z-score over the pack's distinct cards, times the standard deviation of the pack's scores (weight `1.0`). The advisor's ordering keeps its spread, and deck value can reorder cards whose scores are close. If every card adds the same value, scores are unchanged. A move of 5 points or more is named in the card's reasons, for example **Better for the deck (+7.4)**. Scores can now drop below 0.
+- **Evidence:** 17Lands ratings were split by draft into two halves. With and without this term, the advisor drafted 500 fresh drafts per set in 19 sets on one half, and the other half judged its decks (run 46734820138). Weight 1 raised the simulated decks' win rate by 0.80 points (45 standard errors), positive in every set. Rerun on 4.35, with the helper as released, every draft's result repeated (run 47402320882). Rank regret, which measures how far below the advisor's top card the drafters' own picks fell, did not get worse (−1.2 SEs). The deck score values nonbasic lands at zero in a deck of two colors or fewer, and the term drafts about one fewer land card per draft. Priced by their 17Lands draw effect against the basics they replace (run 46782062870), the lands its decks give up cost 0.27 points, so the gain net of lands is 0.53 points (24 SEs). A land term in deck value is the planned follow-up.
+- **Cost:** About 0.25 s per pick on average (0.6 s at the 95th percentile). The value is computed once per pick and reused when the view refreshes.
+
+---
+
+## 10. Interactive Deck Building & AI Optimization
 
 ### A. Frank Karsten Mana Base Engine ("Auto-Lands")
 
@@ -123,7 +135,7 @@ Draft suggestions generate Consistent, splash and Domain / Soup candidates; the 
 
 The **estimated record** (`[Est: 3.5 wins]`) converts the score to game-win log odds using `0.1503 + 0.05048 × (score − 75)`. It then estimates wins in a Premier Draft event that ends at 7 wins or 3 losses, or in three best-of-three Traditional Draft matches.
 
-Version 4.35 adds a deck-value helper for advisor development. For each distinct card in a pack, it measures how much adding one copy changes the pool's best quick-build score. It tries consistency, curve, splash and soup builds. Early pools receive colorless three-mana creatures rated at the set mean, starting with 22 before the first pick and reaching zero by the last. Both sides of a comparison use the same fillers. Stacked pool entries contribute every copy, and a supplied tier list can rate a card that lacks win-rate data. Live draft picks continue to use the existing advisor score.
+Version 4.35 adds a deck-value helper for advisor development. For each distinct card in a pack, it measures how much adding one copy changes the pool's best quick-build score. It tries consistency, curve, splash and soup builds. Early pools receive colorless three-mana creatures rated at the set mean, starting with 22 before the first pick and reaching zero by the last. Both sides of a comparison use the same fillers. Stacked pool entries contribute every copy, and a supplied tier list can rate a card that lacks win-rate data. Live draft picks blend it into the advisor score (section 9).
 
 ### D. On-Demand AI Auto-Optimizer
 
@@ -135,7 +147,7 @@ The Auto-Optimize button makes one swap, **Power Up**, in a background task.
 
 ---
 
-## 10. Post-Draft Analysis & Dashboard
+## 11. Post-Draft Analysis & Dashboard
 
 Transitions into a Post-Draft Recap tracking:
 
@@ -145,7 +157,7 @@ Transitions into a Post-Draft Recap tracking:
 
 ---
 
-## 11. Sealed Studio & Shell Generation
+## 12. Sealed Studio & Shell Generation
 
 Added in v4.15, the application includes a dedicated workspace for Sealed deckbuilding.
 
@@ -156,7 +168,7 @@ Added in v4.15, the application includes a dedicated workspace for Sealed deckbu
 - **Visual Deckbuilder:** A 1-to-1 recreation of the MTGA client's column-based (CMC sorted) drag-and-drop workspace, complete with real-time image caching via the `ThreadPoolExecutor`.
 
 
-## 12. Evidence and Historical Rating Models
+## 13. Evidence and Historical Rating Models
 
 The [six-rule experiment](../experiments/2026-11-03-rule-targets/RESULTS.md)
 adds creature, removal and early-play shortfall tests to the original three
