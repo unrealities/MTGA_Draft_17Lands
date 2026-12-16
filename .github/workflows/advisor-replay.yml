@@ -46,7 +46,9 @@ concurrency:
 env:
   BASE: ${{ github.event.pull_request.base.sha || inputs.base }}
   HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-  DRAFTS: ${{ inputs.drafts || '3000' }}
+  # Pull requests replay fewer drafts: the value-to-the-deck term makes a pick
+  # take about half a second, and 3000 drafts a set would run for most of a day.
+  DRAFTS: ${{ inputs.drafts || (github.event_name == 'pull_request' && '100' || '3000') }}
   SALT: ${{ inputs.salt }}
   SIMULATE: ${{ inputs.simulate && '--simulate' || '' }}
 
@@ -81,12 +83,25 @@ jobs:
             "https://unrealities.github.io/MTGA_Draft_17Lands/${SET}_PremierDraft_All_Data.json.gz"
       - name: Sample drafts
         run: poetry run python Tools/AdvisorReplay/sample.py --dump dump.csv.gz --drafts "$DRAFTS" --salt "$SALT" --out drafts.json.gz
-      # The base goes second: with simulate, it also grades the decks this branch
-      # drafted (--judge), so one deck score grades both.
-      - name: Replay this branch
-        run: poetry run python Tools/AdvisorReplay/replay.py --src . --drafts drafts.json.gz --dataset dataset.json.gz --set "$SET" --label head --out "results/$SET.head.json" $SIMULATE
-      - name: Replay the base
-        run: poetry run python Tools/AdvisorReplay/replay.py --src base --drafts drafts.json.gz --dataset dataset.json.gz --set "$SET" --label base --out "results/$SET.base.json" $SIMULATE ${SIMULATE:+--judge "results/$SET.head.json"}
+      # The two replays run side by side. With simulate the base waits for this
+      # branch: it also grades the decks this branch drafted (--judge), so one
+      # deck score grades both.
+      - name: Replay this branch and the base
+        run: |
+          replay() {
+            poetry run python Tools/AdvisorReplay/replay.py --drafts drafts.json.gz --dataset dataset.json.gz --set "$SET" $SIMULATE "$@"
+          }
+          if [ -n "$SIMULATE" ]; then
+            replay --src . --label head --out "results/$SET.head.json"
+            replay --src base --label base --out "results/$SET.base.json" --judge "results/$SET.head.json"
+          else
+            replay --src . --label head --out "results/$SET.head.json" &
+            head=$!
+            replay --src base --label base --out "results/$SET.base.json" &
+            base=$!
+            wait "$head"
+            wait "$base"
+          fi
       - name: Rebuild the ratings from the game data
         if: inputs.holdout
         run: |
