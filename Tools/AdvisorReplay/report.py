@@ -37,8 +37,9 @@ def load(paths):
     for path in paths:
         with open(path, encoding="utf-8") as f:
             result = json.load(f)
+        drafts = runs[result["label"]][result["set"]]
         for draft in result["drafts"]:
-            runs[result["label"]][result["set"]][draft["id"]] = draft
+            drafts[draft["id"]] = draft
     for code in set(runs["base"]) | set(runs["head"]):
         both = runs["base"][code].keys() & runs["head"][code].keys()
         for label in LABELS:
@@ -374,7 +375,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("results", nargs="+", help="replay.py results, base and head")
     args = parser.parse_args(argv)
-    print(report(load(args.results)))
+    runs = load(args.results)
+    if not runs["base"] or any(
+        not any(draft["picks"] for draft in drafts.values())
+        for drafts in runs["base"].values()
+    ):
+        parser.error("each set needs at least one scored pick shared by base and head")
+    print(report(runs))
 
 
 if __name__ == "__main__":

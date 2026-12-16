@@ -1,6 +1,7 @@
 import gzip
 import hashlib
 import json
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -43,6 +44,44 @@ def mock_sync(mock_get, manifest, compressed):
         MagicMock(json=lambda: manifest),
         stream_response(compressed),
     ]
+
+
+@patch("src.dataset_updater.requests.get")
+def test_delayed_manifest_uses_calendar_only_for_manual_selection(mock_get, updater, payload):
+    now = datetime.now(timezone.utc)
+    today = now.date().isoformat()
+    event = {"set_code": "MH3", "start_date": today, "end_date": today}
+    events = [dict(event, set_code="OLD", start_date="2020-01-01", end_date="2020-01-02"),
+              event, event, dict(event, set_code="DOM")]
+    manifest = {"updated_at": "2020-01-01T00:00:00+00:00", "active_sets": ["OLD"],
+                "datasets": {KEY: file_info(gzip.compress(payload))}}
+    mock_get.side_effect = [
+        MagicMock(status_code=200, json=lambda: {}),
+        MagicMock(json=lambda: manifest),
+        MagicMock(json=lambda: {"events": events}),
+    ]
+    updater.sync_datasets(MagicMock())
+    assert mock_get.call_count == 3
+    assert updater.get_local_manifest() == {
+        "datasets": {}, "active_sets": ["OLD"], "scheduled_sets": ["MH3", "DOM"]
+    }
+    manifest["updated_at"] = now.isoformat()
+    mock_sync(mock_get, manifest, b"")
+    updater.sync_datasets(MagicMock())
+    assert mock_get.call_count == 5
+    assert updater.get_local_manifest() == {"datasets": {}, "active_sets": ["OLD"]}
+
+
+@patch("src.dataset_updater.requests.get")
+def test_invalid_calendar_keeps_manifest_when_delayed(mock_get, updater):
+    manifest = {"updated_at": "2020-01-01T00:00:00+00:00", "active_sets": ["DOM"], "datasets": {}}
+    mock_get.side_effect = [
+        MagicMock(status_code=200, json=lambda: {}),
+        MagicMock(json=lambda: manifest),
+        MagicMock(json=lambda: {"events": [{"set_code": "MH3"}]}),
+    ]
+    updater.sync_datasets(MagicMock())
+    assert updater.get_local_manifest() == {"datasets": {}, "active_sets": ["DOM"]}
 
 
 @patch("src.dataset_updater.requests.get")

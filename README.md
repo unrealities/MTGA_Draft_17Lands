@@ -2,7 +2,7 @@
 
 Magic: The Gathering Arena draft tool that utilizes 17Lands data.
 
-**Version 4.35.** Auto-Optimize Deck can make one sideboard swap in a 40-card deck. It uses the deck’s main colors to compare games-in-hand win rates, then simulates the resulting deck over 10,000 games. The replay report also tracks where each advisor ranked the drafter’s pick and how often it missed the top choice. See the [release notes](release_notes.txt).
+**Version 4.36.** The draft advisor now considers how much each pick improves the deck you can build. Large adjustments appear in the card’s reasons. Dominaria players can enter either `DAR` or `DOM` in Datasets. See the [release notes](release_notes.txt).
 
 **This application will automatically support new sets as soon as the sets are released on Arena _and_ the data is available on the [17Lands card ratings](https://www.17lands.com/card_ratings) page.**
 
@@ -182,6 +182,8 @@ If MTG Arena is installed in a non-standard directory (e.g., a secondary Steam l
 
 Automatic sync downloads only sets listed as live in the server manifest's `active_sets`. Hosted historical sets remain available through manual downloads, and existing local historical datasets are retained without automatic refresh. An empty live-set list downloads nothing; missing or malformed live-set metadata skips sync instead of downloading the archive.
 
+If a draft starts before its dataset is available, open **Datasets**, enter the set code, press Enter, and choose the event format. For Dominaria, enter `DAR` or `DOM` and select **PremierDraft** for a Premier Draft. Dominaria United uses `DMU`. When the warehouse is over a day behind, the picker uses the announced calendar to show current sets first. You can download them manually while automatic updates catch up.
+
 If a dataset update fails its checksum, size, or structure checks, the app keeps its cached copy. Retry the sync when the publisher has corrected the file. If the detected event has no matching dataset, use the Datasets tab to download that set and format. Debug logs contain the rejection reason.
 
 ### Manual Dataset Download Failures
@@ -277,7 +279,7 @@ GitHub Actions runs the release workflow on pushes to `main` or `master`. It der
 3. Choose `N` to review the changes first. Replace the release-note placeholder with the changes since the previous release, update the README version summary and the current version in `docs/00-system-overview.md`, then commit and push the release branch. Choosing `y` immediately commits and pushes only the files updated by the script; documentation edits still need a separate commit.
 4. Validate the release branch as described above, then merge your Pull Request into your main branch. The release publishes automatically only after the full tests and all three platform builds and smoke tests pass.
 
-*(Note: If you merge code into main without bumping the version number, the pipeline will simply rebuild and update the executables on the existing release—perfect for hotfixes)*
+Merging without a version bump replaces the downloads on the existing release after validation. Bump the version to preserve the previous downloads. The Linux build runs `--smoke-ui` under Xvfb to check Tk initialization, a themed combobox and Pillow image rendering in the packaged executable.
 
 ### Building Locally
 

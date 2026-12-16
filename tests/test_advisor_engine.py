@@ -508,6 +508,14 @@ def test_deck_value_card_without_a_value_keeps_its_score(
     assert blended["Gamma"].contextual_score > main["Gamma"].contextual_score
 
 
+def test_invalid_deck_values_leave_scores_unchanged(mock_metrics, deck_values, monkeypatch):
+    _, values = deck_values
+    values.update({"Alpha": 1.0, "Beta": float("nan"), "Gamma": None})
+    main, _ = _scores(mock_metrics, DECK_VALUE_PACK, 0.0, monkeypatch)
+    blended, _ = _scores(mock_metrics, DECK_VALUE_PACK, 1.0, monkeypatch)
+    assert blended == main
+
+
 def test_deck_value_error_keeps_scores(mock_metrics, monkeypatch):
     monkeypatch.setattr(DraftAdvisor, "_deck_value_memo", (None, None, None))
 
@@ -534,6 +542,34 @@ def test_deck_value_is_worked_out_once_a_pick(mock_metrics, deck_values, monkeyp
     }
     _scores(mock_metrics, DECK_VALUE_PACK[:3], 1.0, monkeypatch, pool)
     _scores(mock_metrics, DECK_VALUE_PACK[:3], 1.0, monkeypatch, pool + pool)
+    assert len(calls) == 3
+
+
+def test_deck_value_cannot_promote_a_basic_land(mock_metrics, deck_values):
+    _, values = deck_values
+    values.update({"Alpha": 1.0, "Beta": 2.0, "Forest": 10.0})
+    pack = DECK_VALUE_PACK[:2] + [dict(_card("Forest", "G", 50), types=["Basic", "Land"])]
+    recs = DraftAdvisor(mock_metrics, []).evaluate_pack(pack, 3)
+    forest = next(r for r in recs if r.card_name == "Forest")
+    assert forest.contextual_score == 0
+    assert forest.reasoning == ["Basic Land (Skip)"]
+
+
+def test_deck_value_invalidates_after_in_place_edits(mock_metrics, deck_values):
+    from copy import deepcopy
+
+    calls, values = deck_values
+    values.update({"Alpha": 0.0, "Beta": 1.0})
+    pack = deepcopy(DECK_VALUE_PACK)
+    pool = [dict(pack[2], count=1)]
+    advisor = DraftAdvisor(mock_metrics, pool)
+    advisor.evaluate_pack(pack, 3)
+    advisor.evaluate_pack(deepcopy(pack), 3)
+    assert len(calls) == 1
+    pool[0]["count"] = 2
+    advisor.evaluate_pack(pack, 3)
+    pack[0]["deck_colors"]["All Decks"]["gihwr"] = 55.0
+    advisor.evaluate_pack(pack, 3)
     assert len(calls) == 3
 
 

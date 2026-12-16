@@ -195,6 +195,7 @@ class AppController:
         try:
             # SNAPSHOT STATE
             es, et = self.orchestrator.scanner.retrieve_current_limited_event()
+            missing_dataset = bool(es) and self.orchestrator.scanner.set_data._dataset is None
             pk, pi = self.orchestrator.scanner.retrieve_current_pack_and_pick()
             metrics = self.orchestrator.scanner.retrieve_set_metrics()
             tier_data = self.orchestrator.scanner.retrieve_tier_data()
@@ -233,12 +234,18 @@ class AppController:
             )
 
         # UPDATE UI STATE
-        if pk > 0:
+        if missing_dataset:
+            self.app.vars["status_text"].set(f"Download {es} in Datasets")
+            if hasattr(self.app.top_bar, "lbl_status"):
+                self.app.top_bar.lbl_status.configure(bootstyle="warning")
+        elif pk > 0:
             self.app.vars["status_text"].set(f"Pack {pk} Pick {pi}")
             if hasattr(self.app.top_bar, "lbl_status"):
                 self.app.top_bar.lbl_status.configure(bootstyle="success")
         else:
             self.app.vars["status_text"].set("Waiting for draft...")
+            if hasattr(self.app.top_bar, "lbl_status"):
+                self.app.top_bar.lbl_status.configure(bootstyle="primary")
             if hasattr(self.app.top_bar, "lbl_status"):
                 self.app.top_bar.lbl_status.configure(bootstyle="secondary")
 

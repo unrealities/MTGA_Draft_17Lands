@@ -32,12 +32,12 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
     document.getElementById('prev-month').addEventListener('click', () => {
-        currentDate.setMonth(currentDate.getMonth() - 1);
+        currentDate.setMonth(currentDate.getMonth() - 1, 1);
         renderCalendar();
     });
 
     document.getElementById('next-month').addEventListener('click', () => {
-        currentDate.setMonth(currentDate.getMonth() + 1);
+        currentDate.setMonth(currentDate.getMonth() + 1, 1);
         renderCalendar();
     });
 });

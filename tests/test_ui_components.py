@@ -204,6 +204,7 @@ class TestUIComponents:
         manager.pack(fill="both", expand=True)
         scrollbar = manager._scrollbar
         try:
+            assert manager.columnconfigure(1, "minsize") == scrollbar.winfo_reqwidth()
             fill()
             settle()
             assert scrollbar.winfo_ismapped()

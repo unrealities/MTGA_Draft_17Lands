@@ -1,3 +1,13 @@
+===================== RELEASE NOTES 4.36 =====================
+* JamesYouL2: [Draft Advisor] Live picks now consider how much a card improves the best deck your pool can build. Changes of five points or more appear in the card's reasons (#294).
+* unrealities: [Draft Advisor] Basic lands and uncastable double-pip spells keep their original scores. Changes to copy counts or card ratings refresh the deck calculation.
+* unrealities: [Datasets] Dominaria drafts and searches accept DAR and DOM. If a detected event has no dataset, the status bar tells you which set to download (#298).
+* unrealities: [Schedule] When publication is over a day late, the warehouse flags the delay and Datasets checks the calendar for current sets. Month navigation now works from the 31st (#299).
+* unrealities: [Interface] Draft tables reserve scrollbar space before their first layout to reduce resizing when packs change (#172).
+* unrealities: [Linux] The packaged startup check now exercises Tk, themed widgets and Pillow images (#176).
+* JamesYouL2: [Development] Advisor replay runs both sides together on pull requests, sampling 100 drafts per set (#296). Updated the filelock development dependency to 4.3.3 (#295).
+* unrealities: [Development] Manual replays also default to 100 drafts per set. Incomplete comparisons fail the report.
+
 ===================== RELEASE NOTES 4.35 =====================
 * JamesYouL2: [Deck Builder] Auto-Optimize Deck makes one Power Up swap when an eligible sideboard spell has a higher games-in-hand win rate than a main-deck spell. The resulting 40-card deck is simulated over 10,000 games (#291).
 * unrealities: [Deck Builder] Splash decks select the ratings table using the two colors with the most mana symbols across all spell copies. A missing pair rating falls back to All Decks, and a swap requires known ratings for both cards.

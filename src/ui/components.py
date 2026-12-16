@@ -1096,12 +1096,14 @@ class DynamicTreeviewManager(ttk.Frame):
         self.tree.grid(row=0, column=0, sticky="nsew")
         self._scrollbar.grid(row=0, column=1, sticky="ns")
 
-        # Dynamically lock the column width to the scrollbar's exact size to prevent resizing loops
-        def _sync_column_width(e):
+        # Reserve the gutter before the first layout, even when the table starts
+        # hidden. Only change it when a theme or scaling change alters the width.
+        def _sync_column_width(event=None):
             req = self._scrollbar.winfo_reqwidth()
-            if req > 1:
+            if req > 1 and self.columnconfigure(1, "minsize") != req:
                 self.columnconfigure(1, minsize=req)
 
+        _sync_column_width()
         self._scrollbar.bind("<Configure>", _sync_column_width, add="+")
 
         if not self.static_columns:

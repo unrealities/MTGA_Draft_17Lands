@@ -5,6 +5,19 @@ from src.file_extractor import FileExtractor
 from src.utils import Result
 
 
+def test_dominaria_keeps_unrated_arena_cards():
+    from src import constants
+
+    extractor = FileExtractor(None, MagicMock(), MagicMock(), MagicMock())
+    extractor.selected_sets = MagicMock(arena=[constants.SET_SELECTION_ALL], set_code="DOM")
+    extractor.card_dict = {
+        "123": {"name": "Unrated card", "set": "DAR"},
+        "456": {"name": "Unrelated card", "set": "DMU"},
+    }
+    extractor._assemble_deep_set({})
+    assert list(extractor.combined_data["card_ratings"]) == ["123"]
+
+
 def test_retrieve_17lands_data_success():
     extractor = FileExtractor(None, MagicMock(), MagicMock(), MagicMock())
     extractor.draft = "PremierDraft"

@@ -69,6 +69,10 @@ Because 17Lands does not immediately have data for every color pair on Day 1 of 
 
 ### Warehouse preservation and deployment
 
+GitHub Actions schedules the pipeline at 10:23 and 16:41 UTC. If the warehouse shows **DELAYED**, the last successful report is over 24 hours old. Check the **Daily Dataset ETL Pipeline** run history and whether Actions is enabled. To catch up after an interruption, run the workflow on `main` with **initialize_warehouse** off and verify the new `manifest.json` timestamp and active sets. The calendar's source date and the warehouse publication time can differ.
+
+When `manifest.json` is over 24 hours old, the desktop client checks `calendar.json` for events covering the current UTC date. It saves matching codes as `scheduled_sets` for the manual picker and protects those sets during cleanup. Only `active_sets` authorizes automatic downloads. A fresh manifest clears the temporary list. A missing or invalid calendar leaves the manifest in control.
+
 Each daily run restores the existing `gh-pages` branch before updating active datasets. A network or checkout failure stops the workflow. The ETL also rejects missing or malformed manifests, unsafe dataset filenames or checksums, and manifests referencing absent historical files. A failure saving the new manifest exits the process with an error, preventing deployment. ETL runs share a concurrency group so simultaneous runs cannot overwrite each other's warehouse snapshots.
 
 For a repository's first deployment, manually dispatch **Daily Dataset ETL Pipeline** with **initialize_warehouse** enabled. This only permits initialization after Git confirms that `gh-pages` does not exist; an existing branch must still restore successfully. Normal scheduled runs cannot initialize a replacement warehouse.

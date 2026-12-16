@@ -6,6 +6,7 @@ The "Compositional Brain" (v5.5 Pro-Tour Architecture)
 import statistics
 import logging
 import math
+from copy import deepcopy
 import numpy as np
 from typing import List, Dict, Any, Tuple
 from src.advisor.schema import Recommendation
@@ -49,6 +50,7 @@ class DraftAdvisor:
     # raised the simulated decks' win rate by 0.8 points (45 SEs) and left how
     # well picks match drafters' unchanged.
     DECK_VALUE_WEIGHT = 1.0
+    DOUBLE_PIP_REASON = "Uncastable (Double Pip)"
     # The last pick's values: the app refreshes advice more than once a pick.
     _deck_value_memo = (None, None, None)
 
@@ -123,6 +125,7 @@ class DraftAdvisor:
         }
 
         recommendations = []
+        deck_candidates = []
         for card in pack_cards:
             try:
                 name = str(card.get("name", "Unknown")).strip()
@@ -216,11 +219,15 @@ class DraftAdvisor:
                         tags=card.get("tags", []),
                     )
                 )
+                # Quick builds can change colors. They must not promote a
+                # basic land or undo the double-pip castability rule.
+                if not is_basic_land and cast_reason != self.DOUBLE_PIP_REASON:
+                    deck_candidates.append(recommendations[-1])
             except Exception as e:
                 logger.warning(f"Advisor error: {e}")
                 continue
 
-        self._add_deck_value(recommendations, pack_cards)
+        self._add_deck_value(deck_candidates, pack_cards)
         return sorted(recommendations, key=lambda x: x.contextual_score, reverse=True)
 
     def _add_deck_value(self, recommendations, pack_cards):
@@ -239,7 +246,10 @@ class DraftAdvisor:
         except Exception as e:
             logger.warning(f"Deck value error: {e}")
             return
-        values = {n: values[n] for n in scores if n in values}
+        values = {
+            name: value for name, value in values.items()
+            if name in scores and isinstance(value, (int, float)) and math.isfinite(value)
+        }
         if len(values) < 2:
             return
         spread = statistics.pstdev(values.values())
@@ -257,10 +267,9 @@ class DraftAdvisor:
     def _deck_values(self, pack_cards):
         """{card name: value to the deck} for the pack, from the memo if the
         pick is the last one asked about."""
-        key = (
-            tuple(str(c.get("name", "")) for c in self.pool),
-            tuple(str(c.get("name", "")) for c in pack_cards),
-        )
+        # Stacked copies and ratings can change in place between refreshes.
+        # Keep one snapshot, taken only when the pick changes.
+        key = (self.pool, pack_cards)
         metrics, memo_key, values = DraftAdvisor._deck_value_memo
         if metrics is not self.metrics or memo_key != key:
             values = {
@@ -269,7 +278,7 @@ class DraftAdvisor:
                     pack_cards, self.pool, self.metrics
                 ).items()
             }
-            DraftAdvisor._deck_value_memo = (self.metrics, key, values)
+            DraftAdvisor._deck_value_memo = (self.metrics, deepcopy(key), values)
         return values
 
     def _identify_main_colors(self) -> Tuple[List[str], Dict[str, float]]:
@@ -434,7 +443,7 @@ class DraftAdvisor:
                 and off_color_pips >= 2
                 and self.pool_metrics["fixing_count"] < 2
             ):
-                return 0.01, "Uncastable (Double Pip)"
+                return 0.01, self.DOUBLE_PIP_REASON
 
             # AND across symbols, OR within each hybrid symbol. A payable
             # hybrid elsewhere cannot excuse an unrelated solid off-color pip.
