@@ -6,7 +6,7 @@ import io
 import logging
 import math
 import tempfile
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -137,6 +137,32 @@ class DatasetUpdater:
         validate_dataset_payload(data)
         return payload
 
+    @staticmethod
+    def _scheduled_sets(updated_at, progress_callback):
+        """Use dated windows for the picker when publication is over a day late."""
+        if not updated_at:
+            return None
+        now = datetime.now(timezone.utc)
+        try:
+            if now - datetime.fromisoformat(updated_at) <= timedelta(days=1):
+                return None
+            progress_callback("Dataset updates are delayed. Check Datasets for manual downloads.")
+            response = requests.get(constants.REMOTE_DATASET_BASE_URL + "calendar.json", timeout=3)
+            response.raise_for_status()
+            codes = []
+            for event in response.json()["events"]:
+                start = date.fromisoformat(event["start_date"])
+                end = date.fromisoformat(event["end_date"])
+                code = event["set_code"]
+                if not isinstance(code, str) or not code.strip() or start > end:
+                    raise ValueError("Invalid calendar event")
+                if start <= now.date() <= end and code not in codes:
+                    codes.append(code)
+            return codes or None
+        except (requests.RequestException, KeyError, ValueError, TypeError) as error:
+            logger.warning("Could not check the dataset calendar: %s", error)
+            return None
+
     def sync_datasets(self, progress_callback):
         """Install only confined, checksum-verified, bounded and valid datasets."""
         try:
@@ -205,8 +231,14 @@ class DatasetUpdater:
                     if tmp_path and os.path.exists(tmp_path):
                         os.remove(tmp_path)
 
-            if "active_sets" in remote_manifest:
-                local_manifest["active_sets"] = remote_manifest["active_sets"]
+            local_manifest["active_sets"] = active_sets
+            # The calendar can advertise an event before its dataset exists.
+            # It can guide manual selection, never authorize extra downloads.
+            scheduled = self._scheduled_sets(remote_manifest.get("updated_at"), progress_callback)
+            if scheduled:
+                local_manifest["scheduled_sets"] = scheduled
+            else:
+                local_manifest.pop("scheduled_sets", None)
             self.save_local_manifest(local_manifest)
             if failures:
                 progress_callback(f"Skipped {failures} dataset update(s). Kept cached data.")

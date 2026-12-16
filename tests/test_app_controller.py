@@ -140,6 +140,19 @@ class TestAppController:
         # It SHOULD have rescheduled itself to try again in 100ms
         mock_app.root.after.assert_called_once_with(100, controller.refresh_ui_data)
 
+    def test_missing_dataset_notice_survives_refresh(self, mock_app):
+        scanner = mock_app.orchestrator.scanner
+        scanner.retrieve_current_limited_event.return_value = ("DOM", "PremierDraft")
+        scanner.retrieve_current_pack_and_pick.return_value = (0, 0)
+        scanner.set_data._dataset = None
+        mock_app.overlay_window = None
+        mock_app.configuration.settings.advisor_enabled = False
+        with patch("src.ui.app_controller.filter_options", return_value=["All Decks"]), patch(
+            "src.ui.app_controller.get_deck_metrics"
+        ):
+            AppController(mock_app).refresh_ui_data()
+        mock_app.vars["status_text"].set.assert_called_with("Download DOM in Datasets")
+
     @pytest.mark.parametrize("enabled", [True, False])
     def test_refresh_ui_data_respects_advisor_toggle(self, mock_app, enabled):
         """With the Advisor turned off, no recommendations are computed or shown."""

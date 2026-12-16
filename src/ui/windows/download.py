@@ -98,9 +98,8 @@ class DownloadWindow(ttk.Frame):
 
         # --- DYNAMIC SET SORTING & SEPARATOR LOGIC ---
         set_options = list(self.sets_data.keys())
-        active_set_codes = []
-
-        active_set_codes = read_local_manifest().get("active_sets", [])
+        manifest = read_local_manifest()
+        active_set_codes = manifest.get("scheduled_sets") or manifest.get("active_sets", [])
 
         active_options = []
         inactive_options = []
@@ -435,9 +434,11 @@ class DownloadWindow(ttk.Frame):
         Falls back to the active file's set alone when no manifest is present."""
         codes = set()
         try:
-            for code in read_local_manifest().get("active_sets") or []:
-                if isinstance(code, str) and code.strip():
-                    codes.add(code.strip().upper())
+            manifest = read_local_manifest()
+            for field in ("active_sets", "scheduled_sets"):
+                for code in manifest.get(field) or []:
+                    if isinstance(code, str) and code.strip():
+                        codes.add(code.strip().upper())
         except Exception:
             pass
         if isinstance(active_filename, str) and active_filename:
@@ -546,8 +547,14 @@ class DownloadWindow(ttk.Frame):
         ):
             return
         text = self.vars["set"].get().strip().lower()
-        matches = [o for o in self.set_options if text in o.lower()]
+        matches = self._matching_sets(text)
         self.om_set.configure(values=matches if text and matches else self.set_options)
+
+    def _matching_sets(self, text):
+        # Prefer an exact set code, including Arena's DAR for Dominaria.
+        code = constants.ARENA_SET_ALIASES.get(text.upper(), text.upper())
+        by_code = [o for o in self.set_options if self.sets_data[o].set_code == code]
+        return by_code or [o for o in self.set_options if text in o.lower()]
 
     def _match_set_entry(self, text):
         """The set named by ``text``: an exact (case-insensitive) name, else
@@ -558,7 +565,7 @@ class DownloadWindow(ttk.Frame):
         exact = [o for o in self.set_options if o.lower() == text]
         if exact:
             return exact[0]
-        partial = [o for o in self.set_options if text in o.lower()]
+        partial = self._matching_sets(text)
         return partial[0] if len(partial) == 1 else None
 
     def _on_set_selected(self, event=None):

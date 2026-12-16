@@ -11,8 +11,15 @@ beforeEach(() => {
     const listener = jest.spyOn(document, 'addEventListener').mockImplementation((name, callback) => {
         if (name === 'DOMContentLoaded') start = callback;
     });
-    render = new Function('document', 'fetch', source + '\nreturn {formatMarkdown, renderAssets};')(document, (...args) => global.fetch(...args));
+    render = new Function('document', 'fetch', source + '\nreturn {formatMarkdown, renderAssets, pipelineStatus};')(document, (...args) => global.fetch(...args));
     listener.mockRestore();
+});
+
+test('the warehouse flags an overdue successful run and preserves failures', () => {
+    const old = new Date(Date.now() - 25 * 3600000).toISOString();
+    expect(render.pipelineStatus({status: 'SUCCESS', completed_at: old})).toBe('DELAYED');
+    expect(render.pipelineStatus({status: 'FAILED', completed_at: old})).toBe('FAILED');
+    expect(render.pipelineStatus({status: 'SUCCESS', completed_at: new Date().toISOString()})).toBe('SUCCESS');
 });
 
 function expectSafe(container) {

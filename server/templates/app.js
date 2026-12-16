@@ -213,6 +213,12 @@ function renderAssets(assets) {
     return html;
 }
 
+function pipelineStatus(run) {
+    const age = Date.now() - Date.parse(run.completed_at);
+    if (run.status === 'SUCCESS' && age > 24 * 60 * 60 * 1000) return 'DELAYED';
+    return run.status || 'UNKNOWN';
+}
+
 function fetchReport() {
     fetch('report.json?' + new Date().getTime())
         .then(res => res.json())
@@ -231,9 +237,10 @@ function fetchReport() {
             document.getElementById('api-reqs').textContent = api.total_requests || 0;
 
             const statusEl = document.getElementById('status');
-            statusEl.textContent = run.status || "UNKNOWN";
-            if (run.status === 'SUCCESS') statusEl.className = "text-2xl font-bold text-emerald-400";
-            else if (run.status === 'FAILED') statusEl.className = "text-2xl font-bold text-rose-500";
+            const status = pipelineStatus(run);
+            statusEl.textContent = status;
+            if (status === 'SUCCESS') statusEl.className = "text-2xl font-bold text-emerald-400";
+            else if (status === 'FAILED') statusEl.className = "text-2xl font-bold text-rose-500";
             else statusEl.className = "text-2xl font-bold text-amber-400";
 
             applySort();

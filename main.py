@@ -219,7 +219,30 @@ def load_data(args, config, progress_callback):
 
 def main():
     import time
-    from src import constants
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-f", "--file", help="Path to Player.log")
+    parser.add_argument("-d", "--data", help="Path to MTGA Data")
+    parser.add_argument("--version", action="store_true", help="Print version and exit")
+    parser.add_argument("--smoke-ui", action="store_true", help="Check Tk and Pillow startup and exit")
+    args, _ = parser.parse_known_args()
+
+    if args.smoke_ui:
+        # Exercise both failures from #176 before packaging a Linux release.
+        from PIL import Image, ImageTk
+
+        root = ttk.Window(themename="cyborg")
+        try:
+            root.withdraw()
+            ttk.Combobox(root, values=["DOM"]).pack()
+            photo = ImageTk.PhotoImage(Image.new("RGBA", (1, 1)), master=root)
+            ttk.Label(root, image=photo).pack()
+            root.update_idletasks()
+        finally:
+            root.destroy()
+    if args.version or args.smoke_ui:
+        print(f"MTGA Draft Tool v{constants.APPLICATION_VERSION}")
+        sys.exit(0)
 
     # 30-day draft log cleanup
     if os.path.exists(constants.DRAFT_LOG_FOLDER):
@@ -236,19 +259,6 @@ def main():
                         pass
         except Exception as e:
             logger.error(f"Failed cleaning old draft logs: {e}")
-
-    # CLI Argument Parsing
-    parser = argparse.ArgumentParser()
-    parser.add_argument("-f", "--file", help="Path to Player.log")
-    parser.add_argument("-d", "--data", help="Path to MTGA Data")
-    parser.add_argument("--version", action="store_true", help="Print version and exit")
-    args, _ = parser.parse_known_args()
-
-    # --- CI/CD SMOKE TEST EXIT ---
-    # Instantly boots the app, validates all C-extension imports, and exits safely.
-    if args.version:
-        print(f"MTGA Draft Tool v{constants.APPLICATION_VERSION}")
-        sys.exit(0)
 
     # Load Config
     config, _ = read_configuration()

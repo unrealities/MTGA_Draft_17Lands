@@ -1,6 +1,7 @@
 import json
 
 import numpy as np
+import pytest
 
 import report
 
@@ -97,6 +98,28 @@ def test_win_slope_uses_only_variation_within_the_controls():
     wins = 1 + 2 * x - 15 * group
     np.testing.assert_allclose(report.wins_slope(x, wins, ctrl), 2 * x.std())
     assert np.isnan(report.wins_slope(group, wins, ctrl))
+
+
+def test_report_rejects_missing_comparison(tmp_path, capsys):
+    path = tmp_path / "FRA.head.json"
+    path.write_text(json.dumps({
+        "set": "FRA", "label": "head", "drafts": list(runs(n=3)["head"]["FRA"].values())
+    }))
+    with pytest.raises(SystemExit) as exc:
+        report.main([str(path)])
+    assert exc.value.code != 0
+    assert "shared by base and head" in capsys.readouterr().err
+
+
+def test_empty_set_cannot_disappear_from_an_otherwise_valid_report(tmp_path):
+    for label, sets in runs(n=3).items():
+        for code, drafts in [("FRA", list(sets["FRA"].values())), ("DFT", [])]:
+            (tmp_path / f"{code}.{label}.json").write_text(json.dumps({
+                "set": code, "label": label, "drafts": drafts
+            }))
+    with pytest.raises(SystemExit) as exc:
+        report.main(list(map(str, tmp_path.iterdir())))
+    assert exc.value.code != 0
 
 
 def test_load_pairs_drafts(tmp_path):

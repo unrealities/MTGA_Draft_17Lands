@@ -48,6 +48,17 @@ def test_stale_pool_wipe_time_travel_backwards(scanner):
     assert scanner.current_pack == 0
 
 
+def test_load_state_recovers_dominaria_dataset_code(tmp_path, scanner):
+    state_file = tmp_path / "active_draft_state.json"
+    scanner.state_file = str(state_file)
+    scanner.event_string = "PremierDraft_DAR_20261215"
+    scanner.draft_sets = ["DAR"]
+    scanner._save_state()
+    assert scanner._load_state()
+    assert scanner.draft_sets == ["DOM"]
+    assert scanner.event_string == "PremierDraft_DAR_20261215"
+
+
 def test_load_state_normalizes_legacy_string_draft_type(tmp_path):
     """States saved before v4.19 could persist an event-name string (e.g.
     "ContenderDraft") as draft_type, which matches no parser dispatch branch.

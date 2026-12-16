@@ -32,9 +32,9 @@ def get_resource_dir():
 BASE_DIR = get_base_dir()
 RESOURCE_DIR = get_resource_dir()
 
-APPLICATION_VERSION = "4.35"
+APPLICATION_VERSION = "4.36"
 OLD_APPLICATION_VERSION = "4.22"
-PREVIOUS_APPLICATION_VERSION = "0434"
+PREVIOUS_APPLICATION_VERSION = "0435"
 
 FONT_SANS_SERIF = "Arial"
 FONT_MONO_SPACE = "Courier"
@@ -587,6 +587,9 @@ CARD_RARITY_RARE = "rare"
 CARD_RARITY_MYTHIC = "mythic"
 
 # Dictionaries
+# Scryfall lists Dominaria with arena_code "dar" and set code "dom".
+ARENA_SET_ALIASES = {"DAR": "DOM"}
+
 # Used to identify the limited type based on log string
 LIMITED_TYPES_DICT = {
     LIMITED_TYPE_STRING_DRAFT_PREMIER: LIMITED_TYPE_DRAFT_PREMIER_V2,  # UPDATED to V2

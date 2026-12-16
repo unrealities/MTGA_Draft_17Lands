@@ -561,6 +561,7 @@ class FileExtractor(UIProgress):
         for arena_id, local_card in self.card_dict.items():
             name = local_card.get("name", "").replace("///", "//")
             card_set = local_card.get("set", "").upper()
+            card_set = constants.ARENA_SET_ALIASES.get(card_set, card_set)
 
             if name in deep_ratings:
                 matched_names.add(name)

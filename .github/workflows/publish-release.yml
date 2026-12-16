@@ -91,7 +91,7 @@ jobs:
       - name: Build executable
         run: poetry run pyinstaller main.spec --clean
       - name: Smoke Test Executable
-        run: xvfb-run -a ./dist/MTGA_Draft_Tool --version
+        run: xvfb-run -a ./dist/MTGA_Draft_Tool --smoke-ui
       - name: Package to Tarball and Checksum
         run: |
           VER_CODE=$(python -c "import re; val = re.search(r'APPLICATION_VERSION\s*=\s*[^0-9]*([0-9.]+)', open('src/constants.py').read()).group(1); print('%04d' % int(round(float(val) * 100)))")

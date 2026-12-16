@@ -12,6 +12,13 @@ from src.ui.styles import Theme
 
 
 class TestDownloadPanel:
+    def test_cleanup_protects_scheduled_sets_during_publication_delay(self):
+        manifest = {"active_sets": ["TRK"], "scheduled_sets": ["DOM"]}
+        with patch("src.ui.windows.download.read_local_manifest", return_value=manifest):
+            assert DownloadWindow._live_set_codes("DMU_PremierDraft_All_Data.json") == {
+                "TRK", "DOM", "DMU"
+            }
+
     @pytest.mark.parametrize("filename", ["", "new-dataset.json"])
     def test_download_only_activates_saved_dataset(self, filename):
         panel = MagicMock()
@@ -490,6 +497,17 @@ class TestDownloadSetPicker:
         panel.vars["set"].set("")
         panel._filter_set_options(MagicMock(keysym="BackSpace"))
         assert len(panel.om_set.cget("values")) == 61
+
+    @pytest.mark.parametrize("query", ["dar", "DOM"])
+    def test_dominaria_by_arena_or_dataset_code(self, panel, query):
+        for name, code in [("Dominaria", "DOM"), ("Dominaria United", "DMU")]:
+            panel.sets_data[name] = SetInfo(set_code=code, seventeenlands=[code])
+            panel.set_options.append(name)
+        panel.vars["set"].set(query)
+        panel._filter_set_options()
+        assert list(panel.om_set.cget("values")) == ["Dominaria"]
+        panel._commit_set_entry()
+        assert panel.vars["set"].get() == "Dominaria"
 
     def test_unique_partial_name_commits_the_set(self, panel):
         panel.vars["set"].set("thunder")
