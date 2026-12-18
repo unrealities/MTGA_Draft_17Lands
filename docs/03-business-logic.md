@@ -132,7 +132,7 @@ The weights were fit to about 915,000 17Lands Premier Draft decks over twenty se
 
 Since 4.33, the Monte Carlo simulation's rates are shown with each build and don't change its score; color screw, mana screw and flood penalties are removed.
 
-Draft suggestions generate Consistent, splash and Domain / Soup candidates; the Tempo candidate is removed in 4.33. The best Safe Core is promoted to first place only when within six score points of the leader; otherwise it stays in score order. There is no longer a separate promotion to second place. Sealed Studio still generates its Aggro/Tempo shell using the quick curve builder.
+Draft suggestions generate Consistent, splash and Domain / Soup candidates; the Tempo candidate is removed in 4.33. The best Safe Core is labeled but stays in score order; it is no longer promoted to first place. Sealed Studio still generates its Aggro/Tempo shell using the quick curve builder.
 
 The **estimated record** (`[Est: 3.5 wins]`) converts the score to game-win log odds using `0.1503 + 0.05048 × (score − 75)`. It then estimates wins in a Premier Draft event that ends at 7 wins or 3 losses, or in three best-of-three Traditional Draft matches.
 

@@ -119,6 +119,33 @@ def test_deck_score_ignores_simulated_mana_rates(sample_pool, mock_metrics, monk
     assert calm and calm == awful
 
 
+def test_safe_core_is_labeled_but_not_moved_to_first(sample_pool, mock_metrics, monkeypatch):
+    """Suggest Deck shows its decks in score order: the Safe Core deck keeps its
+    label and place even when it rates close to a better three-color deck."""
+    from src.advisor import deck_builder
+
+    def score(deck, colors, pool_size, metrics, splash=(), tier_data=None):
+        # Gruul splashing the blue bomb (three identity colors) rates highest;
+        # the Gruul deck without it trails by 3 points, inside the old
+        # 6-point allowance; the rest trail far behind.
+        names = {c["name"] for c in deck}
+        gruul = any(n.startswith("Gruul Beater") for n in names)
+        if gruul:
+            return (80.0 if "Dream Trawler" in names else 77.0), ""
+        return 60.0, ""
+
+    monkeypatch.setattr(deck_builder, "score_build", score)
+    deck_builder.clear_deck_cache()
+    try:
+        decks = suggest_deck(sample_pool, mock_metrics, Configuration())
+    finally:
+        deck_builder.clear_deck_cache()
+    labels, ratings = list(decks), [d["rating"] for d in decks.values()]
+    assert ratings == sorted(ratings, reverse=True)
+    assert "Safe Core" not in labels[0]
+    assert any("Safe Core" in label for label in labels[1:])
+
+
 def test_dynamic_mana_base_math():
     """Verify the proportional land allocation guarantees minimums."""
     # Simulate a deck heavily skewed to Red, with a light Green splash
