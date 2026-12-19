@@ -379,3 +379,45 @@ def test_greedy_skips_unsupported_pair_instead_of_over_splashing(mock_metrics):
     deck, splash_col = build_variant_greedy(pool, ["B", "G"], mock_metrics)
 
     assert deck is None
+
+
+def test_decks_with_the_same_label_are_all_kept(sample_pool, mock_metrics, monkeypatch):
+    """Labels round the score, so two different decks can read the same. Neither
+    may replace the other, in the result or in the window's running updates."""
+    from src.advisor import deck_builder
+
+    def deck(name):
+        spells = [
+            {"name": f"{name} {i}", "types": ["Creature"], "colors": ["R", "G"],
+             "cmc": 2, "mana_cost": "{R}{G}"}
+            for i in range(23)
+        ]
+        return spells + [{"name": "Mountain", "types": ["Basic", "Land"], "count": 17}]
+
+    scores = {"Best": 90.0, "First": 79.7, "Second": 80.3}
+    decks = iter([deck(name) for name in scores])
+    monkeypatch.setattr(deck_builder, "identify_top_pairs", lambda *a: [["R", "G"]] * 3)
+    monkeypatch.setattr(deck_builder, "build_variant_consistency", lambda *a: next(decks))
+    monkeypatch.setattr(deck_builder, "build_variant_greedy", lambda *a: (None, ""))
+    monkeypatch.setattr(deck_builder, "build_variant_soup", lambda *a: (None, []))
+    monkeypatch.setattr(deck_builder, "simulate_deck", lambda *a, **kw: {})
+    monkeypatch.setattr(deck_builder, "estimate_record", lambda *a: "5-3")
+    monkeypatch.setattr(
+        deck_builder, "score_build",
+        lambda d, *a, **kw: (scores[d[0]["name"].rsplit(" ", 1)[0]], ""),
+    )
+    updates = []
+    deck_builder.clear_deck_cache()
+    try:
+        results = suggest_deck(
+            sample_pool, mock_metrics, Configuration(),
+            progress_callback=lambda m: updates.append(m.get("variant_label")),
+        )
+    finally:
+        deck_builder.clear_deck_cache()
+
+    assert [d["rating"] for d in results.values()] == [90.0, 80.3, 79.7]
+    labels = [label for label in updates if label]
+    assert len(labels) == len(set(labels)) == 3
+    assert labels[1] == "RG Consistent [Est: 5-3] (Power: 80)"
+    assert labels[2] == labels[1] + " #2"

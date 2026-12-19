@@ -220,6 +220,7 @@ def suggest_deck(
         color_options = identify_top_pairs(taken_cards, metrics)
         all_variants, incomplete_variants = [], []
         seen_signatures = set()
+        label_uses = {}
         simulated_cache = {}  # Cache to prevent random variance on identical decks
 
         def process_variant(variant_name, deck, sb, colors, arch_key, splash=()):
@@ -311,6 +312,12 @@ def suggest_deck(
             }
 
             full_label = f"{true_arch_key} {true_variant_name} [Est: {variant_data['record']}] (Power: {score:.0f})"
+            # Labels are the keys of the result and of the window's dropdown.
+            # Two different decks can read the same, so number the later ones:
+            # the second would otherwise replace the first.
+            label_uses[full_label] = label_uses.get(full_label, 0) + 1
+            if label_uses[full_label] > 1:
+                full_label = f"{full_label} #{label_uses[full_label]}"
             if "Incomplete Deck" not in breakdown:
                 all_variants.append((full_label, variant_data))
             else:
