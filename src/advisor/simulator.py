@@ -1,7 +1,13 @@
 """Approximate early-turn deck castability with lands and non-land mana sources.
 
-Known limitation: mana available only via a separately cast prepared spell,
-such as Konstrari Improviser's ability, is not modeled.
+Known limitations:
+- Mana available only via a separately cast prepared spell, such as
+  Konstrari Improviser's ability, is not modeled.
+- A land that fetches a basic or has you choose a color counts as all of its
+  options, as if the best one were picked for each spell.
+- Limits on what a land's mana may be spent on are ignored.
+- A land whose colored mana costs extra mana ("{1}, {T}: Add one mana of any
+  color") counts as colorless, even when ramp could pay for it.
 """
 
 import re
@@ -9,6 +15,8 @@ from typing import NamedTuple
 
 import numpy as np
 from numba import njit
+
+from src import constants
 
 # Mana Bitmask Mapping
 COLOR_BITS = {"W": 1, "U": 2, "B": 4, "R": 8, "G": 16}
@@ -21,6 +29,21 @@ MAX_PIPS = 8  # colored pips tracked per card (more only occurs on 8+ drops)
 MAX_SOURCES = 16  # lands + ramp seen by turn 4 is at most 7 + 3 = 10
 
 PIP_PATTERN = re.compile(r"\{(.*?)\}")
+ANY_COLOR_PATTERN = re.compile(r"\bany (?:one |combination of )?colors?\b")
+
+BASIC_TYPE_BITS = {
+    "plains": COLOR_BITS["W"],
+    "island": COLOR_BITS["U"],
+    "swamp": COLOR_BITS["B"],
+    "mountain": COLOR_BITS["R"],
+    "forest": COLOR_BITS["G"],
+}
+# "..., Sacrifice this land: Search your library for a basic land card, put it
+# onto the battlefield tapped". Groups: what comes before, and what it finds.
+FETCH_PATTERN = re.compile(
+    r"^(.*?)search your library for ([^.\n]*?)\bcards?\b[^.\n]*onto the battlefield",
+    re.MULTILINE,
+)
 
 
 class DeckArrays(NamedTuple):
@@ -79,28 +102,26 @@ def parse_mana_cost(mana_cost, fallback_cmc=0):
 MANA_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 
 
-def _mana_ability_balance(text):
-    """
-    Compares the mana each "cost: Add ..." ability spends with the mana it
-    makes. Returns (net_gain, filter): whether any ability makes more mana
-    than it costs (Sol Ring, Signets, "{T}: Add {G}"), and whether any ability
-    costs mana and makes no more than it costs (Prophetic Prism's
-    "{1}, {T}: Add one mana of any color"). `text` must be lowercase.
-    """
-    net_gain = has_filter = False
+def _mana_spent(cost):
+    """The mana in an activation cost such as "{1}{g}, {t}" (lowercase)."""
+    paid = 0
+    for sym in PIP_PATTERN.findall(cost):
+        if sym.isdigit():
+            paid += int(sym)
+        # Energy is a counter cost, not mana spent on activation.
+        elif sym not in ("t", "q", "x", "e"):
+            paid += 1
+    return paid
+
+
+def _mana_abilities(text):
+    """Yields (mana spent, mana made, output text) for each "cost: Add ..."
+    ability, or a bare "Add ..." with no cost. `text` must be lowercase."""
     for ability in re.split(r"[.\n]", text):
-        match = re.match(r"(.*?):\s*add\b(.*)", ability)
+        match = re.match(r"(?:(.*?):\s*)?add\b(.*)", ability)
         if not match:
             continue
-        cost, output = match.groups()
-
-        paid = 0
-        for sym in PIP_PATTERN.findall(cost):
-            if sym.isdigit():
-                paid += int(sym)
-            # Energy is a counter cost, not mana spent on activation.
-            elif sym not in ("t", "q", "x", "e"):
-                paid += 1
+        cost, output = match.group(1) or "", match.group(2)
 
         # "Add {R} or {G}" makes one mana; take the largest alternative
         made = max(
@@ -110,12 +131,80 @@ def _mana_ability_balance(text):
         if not made:
             word = re.search(r"\b(\w+) mana\b", output)
             made = MANA_WORDS.get(word.group(1), 1) if word else 1
+        yield _mana_spent(cost), made, output
 
+
+def _mana_ability_balance(text):
+    """
+    Compares the mana each "cost: Add ..." ability spends with the mana it
+    makes. Returns (net_gain, filter): whether any ability makes more mana
+    than it costs (Sol Ring, Signets, "{T}: Add {G}"), and whether any ability
+    costs mana and makes no more than it costs (Prophetic Prism's
+    "{1}, {T}: Add one mana of any color"). `text` must be lowercase.
+    """
+    net_gain = has_filter = False
+    for paid, made, _ in _mana_abilities(text):
         if made > paid:
             net_gain = True
         elif paid:
             has_filter = True
     return net_gain, has_filter
+
+
+def _symbol_mask(text):
+    """The colors of every mana symbol in `text`, as one mask."""
+    mask = 0
+    for symbol in PIP_PATTERN.findall(text):
+        for color in symbol.upper().split("/"):
+            mask |= COLOR_BITS.get(color, 0)
+    return mask
+
+
+def _color_mask(card):
+    mask = 0
+    for color in card.get("colors", []):
+        mask |= COLOR_BITS.get(color, 0)
+    return mask
+
+
+def _is_basic(card):
+    return "Basic" in card.get("types", []) or card.get("name") in constants.BASIC_LANDS
+
+
+def _land_mask(card, text, basics):
+    """
+    The colors a land can make when it is tapped for mana. `basics` is the
+    mask of the deck's own basic lands and `text` must be lowercase.
+
+    - An ability that spends as much mana as it makes ("{1}, {T}: Add one mana
+      of any color") adds nothing: using it costs another land's mana.
+    - A land that fetches a basic for free makes the colors of the basics it
+      can find in this deck.
+    - A land with no mana ability in its text (a basic) uses its card colors.
+    """
+    mask, has_ability = 0, False
+    for paid, made, output in _mana_abilities(text):
+        has_ability = True
+        if made <= paid:
+            continue
+        if ANY_COLOR_PATTERN.search(output) or "chosen color" in output:
+            return ANY_COLOR
+        mask |= _symbol_mask(output)
+
+    if "choose a basic land type" in text:
+        return ANY_COLOR
+
+    for before, found in FETCH_PATTERN.findall(text):
+        if _mana_spent(before):
+            continue
+        types = [bit for name, bit in BASIC_TYPE_BITS.items() if name in found]
+        if types:
+            mask |= sum(types) & basics
+        elif "basic land" in found:
+            mask |= basics
+        has_ability = True
+
+    return mask if has_ability else _color_mask(card)
 
 
 def _parse_deck_to_arrays(deck_list):
@@ -138,11 +227,16 @@ def _parse_deck_to_arrays(deck_list):
     pip_count = np.zeros(n, dtype=np.int8)
     generic = np.zeros(n, dtype=np.int8)
 
+    basics = 0
+    for c in flat_deck:
+        if _is_basic(c):
+            basics |= _color_mask(c)
+
     for i, c in enumerate(flat_deck):
         types = c.get("types", [])
         tags = c.get("tags", [])
         text = str(c.get("oracle_text", c.get("text", ""))).lower()
-        any_color = re.search(r"\bany (?:one |combination of )?colors?\b", text) is not None
+        any_color = ANY_COLOR_PATTERN.search(text) is not None
 
         is_land[i] = "Land" in types
         # Mana filters (Prophetic Prism, Chromatic Star) only convert mana:
@@ -160,23 +254,18 @@ def _parse_deck_to_arrays(deck_list):
         is_removal[i] = "removal" in tags
 
         # Calculate produced mana bitmask
-        if is_land[i] or is_ramp[i] or is_filter[i]:
+        if is_land[i]:
+            mana_produced[i] = _land_mask(c, text, basics)
+        elif is_ramp[i] or is_filter[i]:
             if any_color or "treasure" in text:
                 mana_produced[i] = ANY_COLOR
             else:
                 # Read production clauses, excluding symbols in activation costs.
-                symbols = []
-                for clause in re.findall(r"\badd\b([^.;\n]*)", text):
-                    symbols.extend(PIP_PATTERN.findall(clause))
-                mask = 0
-                if symbols:
-                    for symbol in symbols:
-                        for color in symbol.upper().split("/"):
-                            mask |= COLOR_BITS.get(color, 0)
+                clauses = " ".join(re.findall(r"\badd\b([^.;\n]*)", text))
+                if PIP_PATTERN.search(clauses):
+                    mana_produced[i] = _symbol_mask(clauses)
                 else:
-                    for color in c.get("colors", []):
-                        mask |= COLOR_BITS.get(color, 0)
-                mana_produced[i] = mask
+                    mana_produced[i] = _color_mask(c)
 
         # Printed cost (castability deliberately ignores cycling / alt costs)
         if not is_land[i]:

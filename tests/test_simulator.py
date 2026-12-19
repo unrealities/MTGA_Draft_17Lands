@@ -53,6 +53,50 @@ def test_ramp_produced_colors_follow_rules_text(text, colors, expected):
     assert arrays.mana_produced[0] == expected
 
 
+FETCH = "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
+FAMILY = (
+    "When this land enters, sacrifice it. When you do, search your library for a basic "
+    "Island, Swamp, or Mountain card, put it onto the battlefield tapped, then shuffle "
+    "and you gain 1 life."
+)
+W, U, B, R, G = 1, 2, 4, 8, 16
+
+
+@pytest.mark.parametrize("text, colors, expected", [
+    # Lands that fetch a basic make the colors of this deck's basics (B and G)
+    (FETCH, [], B | G),
+    (FAMILY, [], B),
+    ("{T}, Pay 1 life, Sacrifice this land: Search your library for a Swamp or "
+     "Mountain card, put it onto the battlefield, then shuffle.", [], B),
+    # ... but not when the search costs mana or only finds a card for the hand
+    ("{T}: Add {C}.\n{1}, {T}, Sacrifice this land: Search your library for a basic land "
+     "card, put it onto the battlefield tapped, then shuffle.", [], 0),
+    ("{T}: Add {C}.\nBasic landcycling {1} ({1}, Discard this card: Search your library "
+     "for a basic land card, reveal it, put it into your hand, then shuffle.)", [], 0),
+    # A color chosen as the land enters
+    ("This land enters tapped. As it enters, choose a color.\n"
+     "{T}: Add one mana of the chosen color.", [], 31),
+    # Colored mana that costs as much mana as it makes is not a source
+    ("{T}: Add {C}.\n{1}, {T}: Add one mana of any color.", [], 0),
+    ("{T}: Add {C}.\n{4}, {T}: Create a Treasure token.", [], 0),
+    ("{T}: Add {R}.\n{3}{R}, {T}: Create two Treasure tokens.", ["R"], R),
+    # Unchanged readings
+    ("{T}: Add one mana of any color.", [], 31),
+    ("({T}: Add {W} or {U}.)\nThis land enters tapped.", ["U", "W"], W | U),
+    ("{T}: Add {G}.\n{G}, {T}: Surveil 2.", ["G"], G),
+    ("{T}: Add {C}.", [], 0),
+    ("", ["G"], G),
+])
+def test_land_colors_follow_rules_text(text, colors, expected):
+    deck = [
+        make_card("Test Land", types=["Land"], text=text, colors=colors),
+        make_card("Swamp", count=8, types=["Land"], colors=["B"]),
+        make_card("Forest", count=8, types=["Land", "Basic"], colors=["G"]),
+        make_card("Filler", count=23, cmc=6, mana_cost="{6}"),
+    ]
+    assert _parse_deck_to_arrays(deck).mana_produced[0] == expected
+
+
 def test_green_dork_cannot_fix_blue_spells():
     deck = [
         make_card("Forest", count=17, types=["Land"], colors=["G"]),
