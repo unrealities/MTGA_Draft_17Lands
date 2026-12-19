@@ -122,6 +122,7 @@ class TestCustomDeckPanel:
 
         assert mock_opt.call_args[0][2] == expected_key
         assert set(mock_opt.call_args[0][3]) == set(colors)
+        assert mock_opt.call_args[0][4] is panel.draft.retrieve_set_metrics()
 
     def test_auto_lands_empty_spells(self, root):
         """Verify Auto-lands does not divide by zero if deck has 0 spells."""

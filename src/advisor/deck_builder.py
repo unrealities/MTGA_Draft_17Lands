@@ -32,6 +32,9 @@ GLOBAL_DECK_CACHE = {}
 # it doesn't masquerade as the best deck.
 SAFE_DECK_PROMOTE_TO_TOP_GAP = 6.0
 
+# Auto-Optimize tries this many deck spells against this many sideboard spells.
+OPTIMIZE_CANDIDATES = 5
+
 
 def deck_identity_colors(data):
     """A deck's mana identity, ignoring incidental single-pip splashes."""
@@ -141,11 +144,12 @@ def _swap_one(deck, sb, out_card, in_card):
     return new_deck, new_sb
 
 
-def optimize_deck(base_deck, base_sb, archetype_key, colors):
-    """Auto-Optimize: swap the deck's lowest-rated spell for the highest-rated
-    sideboard spell in its colors ("Power Up"), if that spell rates strictly
-    higher. Use known GIH win rates, falling back from archetype to All Decks.
-    No simulation chooses the swap; the result is simulated for display.
+def optimize_deck(base_deck, base_sb, archetype_key, colors, metrics):
+    """Auto-Optimize: make the one-spell swap that raises the deck score most
+    ("Power Up"), or none if no swap raises it. Tries the deck's lowest-rated
+    spells against the highest-rated sideboard spells in its colors, by known
+    GIH win rate, falling back from archetype to All Decks. No simulation
+    chooses the swap; the result is simulated for display.
     """
     total_cards = sum(c.get("count", 1) for c in base_deck)
     if total_cards != 40:
@@ -156,34 +160,49 @@ def optimize_deck(base_deck, base_sb, archetype_key, colors):
             f"Error: Deck must be exactly 40 cards to optimize (currently {total_cards}).",
         )
 
-    spells = [c for c in base_deck if "Land" not in c.get("types", [])]
-    sb_spells = [
-        c
-        for c in base_sb
-        if "Land" not in c.get("types", []) and is_castable(c, colors, strict=True)
-    ]
-
     def get_wr(c):
         ratings = c.get("deck_colors", {})
         pair_wr = float(ratings.get(archetype_key, {}).get("gihwr") or 0)
         return pair_wr or float(ratings.get("All Decks", {}).get("gihwr") or 0)
 
-    worst_spell = min((c for c in spells if get_wr(c) > 0), key=get_wr, default=None)
-    best_sb_spell = max(sb_spells, key=get_wr) if sb_spells else None
+    def rated_spells(cards):
+        return [c for c in cards if "Land" not in c.get("types", []) and get_wr(c) > 0]
 
-    if (
-        worst_spell
-        and best_sb_spell
-        and worst_spell["name"] != best_sb_spell["name"]
-        and get_wr(best_sb_spell) > get_wr(worst_spell)
-    ):
-        final_deck, final_sb = _swap_one(base_deck, base_sb, worst_spell, best_sb_spell)
-        note = f"Optimized: Power Up (-{worst_spell['name']}, +{best_sb_spell['name']})"
-    elif worst_spell:
-        final_deck, final_sb = base_deck, base_sb
-        note = "Optimized: no castable sideboard spell rates higher than your weakest"
+    def score(deck):
+        spells = [c for c in deck if "Land" not in c.get("types", [])]
+        # The two colors with the most pips are the main ones, as for get_wr
+        active = active_deck_colors(mana_color_demand(spells))
+        return calculate_holistic_score(
+            deck, active, pool_size, metrics, splash_colors=active[2:]
+        )[0]
+
+    # Only prices missing spells, which a one-for-one swap can't change
+    pool_size = total_cards + sum(c.get("count", 1) for c in base_sb)
+    weakest = sorted(rated_spells(base_deck), key=get_wr)[:OPTIMIZE_CANDIDATES]
+    strongest = sorted(
+        (c for c in rated_spells(base_sb) if is_castable(c, colors, strict=True)),
+        key=get_wr,
+        reverse=True,
+    )[:OPTIMIZE_CANDIDATES]
+    base_score = score(base_deck) if weakest and strongest else 0.0
+    swaps = []
+    for out_card in weakest:
+        for in_card in strongest:
+            if out_card["name"] == in_card["name"]:
+                continue
+            deck, sb = _swap_one(base_deck, base_sb, out_card, in_card)
+            names = (out_card["name"], in_card["name"])
+            swaps.append((score(deck) - base_score, names, deck, sb))
+
+    final_deck, final_sb = base_deck, base_sb
+    # Equal gains go to the first pair by name
+    best = min(swaps, key=lambda s: (-s[0], s[1]), default=None)
+    if best and best[0] > 1e-9:
+        _, (out_name, in_name), final_deck, final_sb = best
+        note = f"Optimized: Power Up (-{out_name}, +{in_name})"
+    elif weakest:
+        note = "Optimized: no castable sideboard spell raises the deck score"
     else:
-        final_deck, final_sb = base_deck, base_sb
         note = "Optimized: no main-deck spell has a win rate to compare"
 
     final_stats = simulate_deck(final_deck, iterations=10000)

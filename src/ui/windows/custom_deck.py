@@ -459,12 +459,12 @@ class CustomDeckPanel(ttk.Frame):
         self.sim_executor.submit(self._run_auto_optimize_task)
 
     def _run_auto_optimize_task(self):
-        """Background task: swap the weakest spell for the best castable
-        sideboard spell, then simulate the result."""
+        """Background task: make the one-spell swap that raises the deck score
+        most, then simulate the result."""
         self.after(
             0,
             lambda: self._show_sim_loading(
-                "Auto-Optimizing: swapping in your best sideboard spell..."
+                "Auto-Optimizing: looking for the best one-card swap..."
             ),
         )
         try:
@@ -488,7 +488,11 @@ class CustomDeckPanel(ttk.Frame):
             )
 
             final_deck, final_sb, final_stats, opt_note = optimize_deck(
-                base_deck, base_sb, archetype_key, deck_colors
+                base_deck,
+                base_sb,
+                archetype_key,
+                deck_colors,
+                self.draft.retrieve_set_metrics(),
             )
 
             if final_deck:
