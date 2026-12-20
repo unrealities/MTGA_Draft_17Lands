@@ -113,14 +113,88 @@ def _cast_with_fixed_order(deck, seen, turn):
 
     arrays = _parse_deck_to_arrays(deck)
     return _castable_on_turn(
-        np.arange(40), 0, seen, turn,
-        arrays.is_land, arrays.is_ramp, arrays.is_filter, arrays.costs,
-        arrays.mana_produced,
-        arrays.pips, arrays.pip_count, arrays.generic,
-        np.zeros(MAX_SOURCES, dtype=np.int32),
+        arrays, np.arange(len(arrays.is_land)), 0, seen, turn,
         np.zeros(MAX_SOURCES, dtype=np.int32),
         np.zeros(32, dtype=np.int32),
+        np.zeros(32, dtype=np.int32),
     )
+
+
+MIRE = ("{T}, Pay 1 life, Sacrifice this land: Search your library for a Swamp or "
+        "Mountain card, put it onto the battlefield, then shuffle.")
+WILDS = make_card("Evolving Wilds", types=["Land"], text=FETCH)
+SWAMP = make_card("Swamp", types=["Land"], colors=["B"])
+FOREST = make_card("Forest", types=["Land"], colors=["G"])
+UNDERGROUND_SEA = dict(
+    make_card("Underground Sea", types=["Land"], text="({T}: Add {U} or {B}.)"),
+    subtypes=["Island", "Swamp"],
+)
+
+
+def _fetch_hand(lands, targets, cost):
+    # Draw only these lands and this spell. All fetch targets are still in the library.
+    turn = len(lands)
+    deck = [
+        *lands, make_card("Spell", mana_cost=cost),
+        make_card("Filler", count=39 - len(lands) - len(targets), mana_cost="{6}"),
+        *targets,
+    ]
+    return _cast_with_fixed_order(deck, seen=6 + turn, turn=turn)
+
+
+@pytest.mark.parametrize("second_land, targets", [
+    (SWAMP, [FOREST]),
+    (WILDS, [FOREST, SWAMP]),
+], ids=["drawn", "two-fetches"])
+def test_fetches_need_distinct_undrawn_targets(second_land, targets):
+    lands = [WILDS, second_land, FOREST]
+    assert _fetch_hand(lands, targets, "{1}{B}{B}") == (True, False)
+    assert _fetch_hand(lands, targets + [SWAMP], "{1}{B}{B}") == (True, True)
+
+
+def test_fetch_matches_subtypes_but_basic_search_excludes_typed_duals():
+    island = make_card("Island", types=["Land"], colors=["U"])
+    mire = make_card("Bloodstained Mire", types=["Land"], text=MIRE)
+    family = make_card("Maestros Theater", types=["Land"], text=FAMILY)
+    assert _fetch_hand([mire, island], [UNDERGROUND_SEA], "{U}{U}") == (True, True)
+    for fetch in (family, WILDS):
+        assert _fetch_hand([fetch, island], [UNDERGROUND_SEA], "{U}{U}") == (True, False)
+    # A dual can make either color, but two fetches cannot both use that copy.
+    assert _fetch_hand([mire, mire], [UNDERGROUND_SEA], "{U}{B}") == (True, False)
+    assert _fetch_hand([mire, mire], [UNDERGROUND_SEA, SWAMP], "{U}{B}") == (True, True)
+
+
+def test_exhausted_fetch_only_pays_generic_if_it_can_tap_for_mana():
+    landscape = make_card("Landscape", types=["Land"], text="{T}: Add {C}.\n" + FETCH)
+    assert _fetch_hand([WILDS, SWAMP], [], "{1}{B}") == (True, False)
+    assert _fetch_hand([landscape, SWAMP], [], "{1}{B}") == (True, True)
+
+
+def test_overlapping_fetches_reserve_the_only_target_of_a_restricted_search():
+    family = make_card("Maestros Theater", types=["Land"], text=FAMILY)
+    # Both can get the Swamp, but only Wilds can get the Forest.
+    assert _fetch_hand([WILDS, family], [SWAMP, FOREST], "{B}{G}") == (True, True)
+    # Even with three targets, neither Theater can fetch a Forest.
+    assert _fetch_hand(
+        [WILDS, family, family], [SWAMP, FOREST, FOREST], "{1}{B}{G}"
+    ) == (True, False)
+
+
+def test_fetches_keep_seeded_results_independent_of_input_order():
+    deck = [
+        WILDS, SWAMP, dict(FOREST, count=15),
+        make_card("Murder", count=23, mana_cost="{1}{B}{B}"),
+    ]
+    stats = simulate_deck(deck, iterations=1000)
+    assert stats["cast_t3"] == 0.0
+    # Two black sources share a mask, but only the Swamp is a legal target.
+    deck[2:3] = [
+        make_card("Black land", types=["Land"], colors=["B"]),
+        dict(FOREST, count=14),
+    ]
+    stats = simulate_deck(deck, iterations=1000)
+    assert stats["cast_t3"] > 0.0
+    assert stats == simulate_deck(deck[::-1], iterations=1000)
 
 
 @pytest.mark.parametrize("forests, dorks", [(2, 2), (2, 1), (3, 2), (4, 2)])

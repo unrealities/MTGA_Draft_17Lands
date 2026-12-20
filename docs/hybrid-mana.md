@@ -40,8 +40,13 @@ Uses:
 
 ## Not covered
 
-The Monte Carlo simulator is unchanged: it keeps both hybrid options per pip
-and matches pips to distinct sources (PR #204), but counts `{2/U}` as two
+The Monte Carlo simulator keeps both hybrid options per pip and matches pips
+to distinct sources (PR #204). A fetch land needs its own eligible target
+still in the library. Searches for a land type can find typed duals unless
+they require a basic. Fetch choices are evaluated independently for each
+spell, ignoring tapped entry and changes to later draws.
+
+The simulator counts `{2/U}` as two
 generic mana, never as one blue. It treats `{C}` and snow as generic and does
 not model paying life. Color affinity used to discover draft lanes is a
 separate statistical heuristic.
