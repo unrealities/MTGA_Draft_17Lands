@@ -27,10 +27,11 @@ from src.advisor.simulator import simulate_deck
 logger = logging.getLogger(__name__)
 GLOBAL_DECK_CACHE = {}
 
-# The safe deck is promoted to the top only when it's competitive; otherwise it
-# is still shown (the user always wants a non-soupy option) but left in place so
-# it doesn't masquerade as the best deck.
-SAFE_DECK_PROMOTE_TO_TOP_GAP = 6.0
+# The best safe (at most two identity colors) deck is always shown and labeled
+# Safe Core, since the user always wants a non-soupy option, but it keeps its
+# place in score order. It used to move to first place within six points of
+# the top deck; on 17Lands pools that cost about a point of game win rate
+# where it fired (experiments/2026-12-17-same-pool).
 
 
 def deck_identity_colors(data):
@@ -450,13 +451,6 @@ def suggest_deck(
             ].replace("Consistent", "Safe Core")
             updated_safe = (new_label, actual_best_safe[1])
             final_list[best_safe_idx] = updated_safe
-
-            if best_safe_idx > 0:
-                gap = final_list[0][1]["rating"] - updated_safe[1]["rating"]
-                if gap <= SAFE_DECK_PROMOTE_TO_TOP_GAP:
-                    final_list.insert(0, final_list.pop(best_safe_idx))
-                # Otherwise leave it in its natural position: still shown and
-                # labeled, but not masquerading as a top pick.
 
         for label, data in final_list:
             sorted_decks[label] = data
