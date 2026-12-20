@@ -1,3 +1,10 @@
+===================== RELEASE NOTES 4.37 =====================
+* [Deck Builder] Suggest Deck keeps Safe Core in Power order. A higher-scoring splash deck can now appear first (JamesYouL2, #302).
+* [Deck Builder] Auto-Optimize checks up to 25 one-spell swaps and makes the best improvement to Power. If none helps, your deck stays unchanged. Imported builds keep their original colors and pool size for scoring (JamesYouL2 and unrealities, #303).
+* [Mana Simulator] The simulator reads land abilities when estimating which spells you can cast. Each fetch land needs its own legal target still in the library, including typed duals when allowed (JamesYouL2 and unrealities, #304).
+* [Mini Mode] Sorting by tier now sticks as new packs arrive (unrealities, #301 and #306).
+* [Development] The Experiments kit compares draft policies and deck builders using separate ratings for building and grading. It checks that each run covers the same sample and uses consistent judges (JamesYouL2 and unrealities, #305).
+
 ===================== RELEASE NOTES 4.36 =====================
 * JamesYouL2: [Draft Advisor] Live picks now consider how much a card improves the best deck your pool can build. Changes of five points or more appear in the card's reasons (#294).
 * unrealities: [Draft Advisor] Basic lands and uncastable double-pip spells keep their original scores. Changes to copy counts or card ratings refresh the deck calculation.
