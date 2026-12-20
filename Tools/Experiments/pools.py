@@ -7,7 +7,8 @@ A pool is one draft: every card in the deck and sideboard of the draft's first
 build in the dump, basics left out. Drafts are taken by a hash of their ID, so a
 sample is repeatable and a new --salt gives another one. Left out: the drafts in
 --used (give every earlier sample you have looked at) and, unless --any-draft,
-those with a deck the judges were fitted on. Standard library only.
+the judges' training sample. If the dump has changed, give the original dump
+with --training-games to reproduce that sample. Standard library only.
 """
 
 import argparse
@@ -44,10 +45,37 @@ def rows(path):
 
 
 def judges_drafts(path, n=JUDGES_N, salt=JUDGES_SALT):
-    """Drafts with one of the n decks of lowest hash: what the judges were fitted on."""
+    """Drafts with one of the n decks of lowest hash in the supplied dump."""
     _, lines = rows(path)
     decks = {f"{draft}:{build}" for draft, build, _ in lines}
     return {k.rsplit(":", 1)[0] for k in heapq.nsmallest(n, decks, key=lambda k: deck_hash(k, salt))}
+
+
+def expansion(path):
+    """17Lands publishes one game dump per expansion."""
+    with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
+        first = next(csv.DictReader(f), {})
+    if not first.get("expansion"):
+        raise SystemExit(f"cannot read an expansion from {path}")
+    return first["expansion"]
+
+
+def training_drafts(games, training_games):
+    code = expansion(games)
+    if training_games:
+        original = expansion(training_games)
+        if original != code:
+            raise SystemExit(f"--training-games is for {original}, but --games is for {code}")
+    trained = set()
+    for judge in ("C", "C+"):
+        with open(os.path.join(HERE, "judges", f"{judge}.json"), encoding="utf-8") as f:
+            trained.update(json.load(f)["provenance"]["training"]["sets"])
+    if code not in trained:
+        return set()
+    if not training_games:
+        print(f"Warning: excluding training drafts assumes --games matches the original {code} dump. "
+              "If it changed, supply the original with --training-games.", file=sys.stderr)
+    return judges_drafts(training_games or games)
 
 
 def sample(path, n, salt, skip=frozenset()):
@@ -88,10 +116,12 @@ def main(argv=None):
     ap.add_argument("--n", type=int, required=True)
     ap.add_argument("--salt", required=True, help="Names the sample")
     ap.add_argument("--used", nargs="*", default=[], help="Earlier samples (pools.py outputs) to leave out")
-    ap.add_argument("--any-draft", action="store_true", help="Also take drafts the judges were fitted on")
+    training = ap.add_mutually_exclusive_group()
+    training.add_argument("--any-draft", action="store_true", help="Also take drafts the judges were fitted on")
+    training.add_argument("--training-games", help="Original game dump used to sample the judges' decks (.csv.gz)")
     ap.add_argument("--out", required=True)
     args = ap.parse_args(argv)
-    skip = set() if args.any_draft else judges_drafts(args.games)
+    skip = set() if args.any_draft else training_drafts(args.games, args.training_games)
     fitted = len(skip)
     for path in args.used:
         with gzip.open(path, "rt", encoding="utf-8") as f:
@@ -101,7 +131,7 @@ def main(argv=None):
         raise SystemExit(f"only {len(pools)} unused drafts left, {args.n} asked for")
     with gzip.open(args.out, "wt", encoding="utf-8") as f:
         json.dump(pools, f)
-    print(f"{len(pools)} pools; left out {fitted} drafts the judges know and {len(skip) - fitted} used before")
+    print(f"{len(pools)} pools; excluded {fitted} training draft IDs and {len(skip) - fitted} used before")
 
 
 if __name__ == "__main__":

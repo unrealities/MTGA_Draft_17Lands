@@ -12,6 +12,8 @@ def best_by_c_plus(app, pool):
     from judges import Judge
 
     builds = [b["deck_cards"] for b in app.builds(pool)]
+    if not builds:
+        return None
     wins = Judge("C+").win([app.facts(deck, len(pool)) for deck in builds])
     return builds[int(wins.argmax())]
 

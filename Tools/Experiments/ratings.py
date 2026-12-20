@@ -25,6 +25,17 @@ from games import read_games  # noqa: E402
 SALT = "p3fold"  # the judges' own training used this split
 
 
+class DumpNames(dict):
+    """Dump names to dataset names. Some dumps lose accented letters to "?" ("Bespoke
+    B?"): such a name means the one dataset name it fits."""
+
+    def get(self, name, default=None):
+        if name not in self and "?" in name:
+            fits = [n for n in self if len(n) == len(name) and all(a in (b, "?") for a, b in zip(name, n))]
+            name = fits[0] if len(fits) == 1 else name
+        return super().get(name, default)
+
+
 def half(unit_id):
     """1 or 2: the half a draft's games are in. Takes a draft ID or draft:build."""
     return 1 + deck_hash(unit_id.split(":", 1)[0], SALT) % 2
@@ -33,6 +44,18 @@ def half(unit_id):
 def halves(lines, data):
     """The two datasets, from the dump's lines."""
     _, folds = read_games(lines, set(), fold_of=lambda key: half(key) - 1, copies=True)
+    # holdout.rebuilt looks up front faces, including their accents.
+    faces = (card["name"].split(" // ")[0] for card in data["card_ratings"].values())
+    names = DumpNames((face, face) for face in faces)
+    for fold in folds[:2]:
+        for cards in fold.values():
+            for raw in list(cards):
+                name = names.get(raw, raw)
+                if name != raw:
+                    counts = cards.pop(raw)
+                    if name in cards:
+                        counts = [x + y for x, y in zip(cards[name], counts)]
+                    cards[name] = counts
     whole = holdout.merged(folds[0], folds[1])
     return [holdout.rebuilt(data, folds[i], whole) for i in (0, 1)]
 

@@ -12,6 +12,7 @@ give both files to one grade.
 """
 
 import argparse
+import copy
 import gzip
 import hashlib
 import json
@@ -26,7 +27,7 @@ for tool in ("AdvisorReplay", "DeckScoreFit", "Experiments"):
 import experiment as ex  # noqa: E402
 import replay  # noqa: E402
 import simulate  # noqa: E402
-from ratings import half  # noqa: E402
+from ratings import DumpNames, half  # noqa: E402
 
 CAST = ("cast_t2", "cast_t3", "cast_t4", "color_screw_t3")
 HANDS = 10000
@@ -49,23 +50,34 @@ def digest(path):
         return hashlib.sha256(f.read()).hexdigest()[:16]
 
 
+def rating_hashes(paths):
+    hashes = [digest(p) for p in paths]
+    if hashes[0] == hashes[1]:
+        raise SystemExit("--ratings must be two distinct halves from ratings.py")
+    return hashes
+
+
+def judge_hashes(judges):
+    """Record what actually graded the decks, even when a model keeps its name."""
+    hashes = {}
+    for j in judges:
+        if j.name in hashes or j.name in CAST:
+            raise SystemExit(f"duplicate grade name: {j.name}")
+        if hasattr(j, "scorer"):
+            with open(j.scorer.__file__, encoding="utf-8") as f:
+                content = f.read()
+        else:
+            content = json.dumps(j.spec, sort_keys=True)
+        hashes[j.name] = hashlib.sha256(content.encode()).hexdigest()
+    return hashes
+
+
 def named(cards):
     """{name: copies} of card dicts."""
     out = Counter()
     for c in cards:
         out[c["name"]] += c.get("count", 1)
     return dict(sorted(out.items()))
-
-
-class DumpNames(dict):
-    """Dump names to dataset names. Some dumps lose accented letters to "?" ("Bespoke
-    B?"): such a name means the one dataset name it fits."""
-
-    def get(self, name, default=None):
-        if name not in self and "?" in name:
-            fits = [n for n in self if len(n) == len(name) and all(a in (b, "?") for a, b in zip(name, n))]
-            name = fits[0] if len(fits) == 1 else name
-        return super().get(name, default)
 
 
 class App(replay.App):
@@ -115,8 +127,9 @@ class Drafter:
         return getattr(self.app, name)
 
     def advise(self, pack, pool, pack_no, pick_no):
-        call = self.variant.call or replay.App.advise
-        return call(self.app, pack, pool, pack_no, pick_no)
+        if self.variant.call:
+            return self.variant.call(self.app, copy.deepcopy(pack), copy.deepcopy(pool), pack_no, pick_no)
+        return self.app.advise(pack, pool, pack_no, pick_no)
 
 
 def build_unit(app, unit, arms, on, counts):
@@ -136,12 +149,14 @@ def build_unit(app, unit, arms, on, counts):
         pool = pools[key]
         if pool is None:
             return "the draft can't be simulated"
+        # Cards belong to the dataset and the pool may be shared across arms.
+        original = named(pool)
         forget(app)
         with ex.applied(arm.deck.settings):
-            deck = (arm.deck.call or App.build)(app, pool)
+            deck = arm.deck.call(app, copy.deepcopy(pool)) if arm.deck.call else app.build(pool)
         if not deck:
             return "no deck"
-        decks[arm.name] = {"cards": named(deck), "pool": named(pool)}
+        decks[arm.name] = {"cards": named(deck), "pool": original}
     forget(app)
     return decks
 
@@ -152,6 +167,7 @@ def build(args):
     arms = [a for a in e.arms if not args.arms or a.name in args.arms]
     if args.arms and len(arms) != len(args.arms):
         raise SystemExit(f"unknown arm in {args.arms}; the experiment has {[a.name for a in e.arms]}")
+    ratings = rating_hashes(args.ratings)
     units = read(args.units)
     if args.limit:
         units = units[: args.limit]
@@ -166,7 +182,7 @@ def build(args):
         else:
             out[u["id"]] = decks
     write(args.out, {"set": args.set, "sampled": len(units), "left_out": dict(left_out),
-                     "ratings": [digest(p) for p in args.ratings], "simulation": dict(counts),
+                     "ratings": ratings, "simulation": dict(counts),
                      "unmatched": dict((apps[1].unmatched + apps[2].unmatched).most_common(10)), "units": out})
     print(f"{args.set}: {len(out)} of {len(units)} units, arms {[a.name for a in arms]}, "
           f"{time.time() - start:.0f}s, left out {dict(left_out)}")
@@ -197,10 +213,11 @@ def grade(args):
     from judges import DeckScore, Judge, deck_facts
 
     built = merged([read(p) for p in args.built])
-    if [digest(p) for p in args.ratings] != built["ratings"]:
+    if rating_hashes(args.ratings) != built["ratings"]:
         raise SystemExit("--ratings aren't the two halves the decks were built on, in the same order")
     apps = {h: features.App(path) for h, path in zip((1, 2), args.ratings)}
     judges = [DeckScore(apps[1].scorer)] + [Judge(j) for j in args.judges]
+    hashes = judge_hashes(judges)
     if args.cast:
         from src.advisor.simulator import simulate_deck
     rows, facts, memo = [], [], {}
@@ -215,14 +232,14 @@ def grade(args):
             if args.cast and not same and memo[key][1] is None:
                 stats = simulate_deck(app.deck(d["cards"]), iterations=HANDS) or {}
                 memo[key][1] = {k: float(stats[k]) for k in CAST if k in stats}
-            d["grades"] = dict(memo[key][1] or {})
+            d["grades"] = dict(memo[key][1] or {}) if not same else {}
             if memo[key][0] is not None:
                 rows.append(d)
                 facts.append(memo[key][0])
     for j in judges:
         for d, win in zip(rows, j.win(facts) if facts else []):
             d["grades"][j.name] = round(float(win), 5)
-    write(args.out, {**built, "judges": [j.name for j in judges], "cast": args.cast})
+    write(args.out, {**built, "judges": [j.name for j in judges], "judge_hashes": hashes, "cast": args.cast})
     print(f"{built['set']}: {len(rows)} decks graded by {[j.name for j in judges]}{' and cast' if args.cast else ''}")
 
 

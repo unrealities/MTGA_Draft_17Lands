@@ -3,8 +3,8 @@
     python Tools/Experiments/compare.py report --experiment my_experiment.py graded/*.json.gz --json report.json
     python Tools/Experiments/compare.py same saved.json.gz again.json.gz --arms shipped
 
-report shows no reading if a check fails. same is the regression check: the arms
-both files have must build the same decks, and grade the same where both are graded.
+report shows no reading if a check fails. same requires matching units and arms
+(or the selected arms), identical decks, and matching grades if both files are graded.
 Run it on the base arm against a saved run, and on two runs with different
 PYTHONHASHSEEDs. Needs only NumPy.
 """
@@ -32,6 +32,25 @@ def read(path):
 
 
 # ---------------------------------------------------------------- checks
+def finite(x):
+    return type(x) in (int, float) and math.isfinite(x)
+
+
+def judge_info(f):
+    return f.get("judges") or [], f.get("judge_hashes")
+
+
+def valid_judges(f):
+    """Legacy runs have only names. New ones must identify each judge by content."""
+    names, hashes = judge_info(f)
+    if not names or len(names) != len(set(names)):
+        return False
+    if "judge_hashes" not in f:
+        return True
+    return (isinstance(hashes, dict) and set(hashes) == set(names)
+            and all(isinstance(v, str) and v for v in hashes.values()))
+
+
 def deck_faults(deck, measures):
     """What is wrong with one graded deck."""
     out = []
@@ -39,15 +58,17 @@ def deck_faults(deck, measures):
         out.append(f"{sum(deck['cards'].values())} cards")
     if any(k > deck["pool"].get(n, 0) for n, k in deck["cards"].items() if n not in BASICS):
         out.append("cards that aren't in the pool")
-    for m in measures:
-        if not math.isfinite(deck["grades"].get(m, math.nan)):
+    grades = deck.get("grades") or {}
+    for m in sorted(grades.keys() | set(measures)):
+        if not finite(grades.get(m)):
             out.append(f"no {m}")
     return out
 
 
 def gather(files, e):
     """({set: {unit: {arm: deck}}}, [failed checks]) from graded files, shards joined."""
-    sets, fails, sampled, left_out, how = {}, [], {}, {}, {}
+    sets, fails, sampled, left_out, ratings = {}, [], {}, {}, {}
+    grading = None
     names = {a.name for a in e.arms}
     for f in files:
         s = f["set"]
@@ -57,10 +78,14 @@ def gather(files, e):
         units.update(f["units"])
         sampled[s] = sampled.get(s, 0) + f["sampled"]
         left_out[s] = left_out.get(s, 0) + sum(f["left_out"].values())
-        if how.setdefault(s, (f["ratings"], f["judges"])) != (f["ratings"], f["judges"]):
-            fails.append(f"{s}: files graded on different ratings or by different judges")
-    if len({tuple(judges) for _, judges in how.values()}) > 1:
-        fails.append("the sets were graded by different judges")
+        if not valid_judges(f):
+            fails.append(f"{s}: invalid judge names or hashes")
+        if grading is None:
+            grading = judge_info(f)
+        elif grading != judge_info(f):
+            fails.append(f"{s}: files graded by different judges")
+        if ratings.setdefault(s, f["ratings"]) != f["ratings"]:
+            fails.append(f"{s}: files graded on different ratings")
     if set(sets) != set(e.units):
         fails.append(f"sets {sorted(sets)}, expected {sorted(e.units)}")
     for s, units in sorted(sets.items()):
@@ -70,13 +95,16 @@ def gather(files, e):
             fails.append(f"{s}: {len(units)} units read and {left_out[s]} left out of {sampled[s]}")
         if left_out[s] > MAX_LEFT_OUT * sampled[s]:
             fails.append(f"{s}: {left_out[s]} of {sampled[s]} units left out, over {MAX_LEFT_OUT:.0%}")
-        judges = how[s][1]
+        judges, _ = grading
         only_changed = {r.measure for r in e.rules} - set(judges)  # cast where decks differ
         for i, decks in units.items():
             if set(decks) != names:
                 fails.append(f"{s} {i}: arms {sorted(decks)}")
                 continue
-            differ = any(d["cards"] != decks[e.arms[0].name]["cards"] for d in decks.values())
+            base = decks[e.arms[0].name]
+            if e.on == "pools" and any(d["pool"] != base["pool"] for d in decks.values()):
+                fails.append(f"{s} {i}: arms used different pools")
+            differ = any(d["cards"] != base["cards"] for d in decks.values())
             for arm, d in decks.items():
                 fails += [f"{s} {i} {arm}: {x}" for x in deck_faults(d, [*judges, *(only_changed if differ else ())])]
     return sets, fails
@@ -85,15 +113,35 @@ def gather(files, e):
 def same(old, new, arms=()):
     """(decks compared, [differences]) between two built or graded files."""
     bad, n = [], 0
-    for i in sorted(set(old["units"]) & set(new["units"])):
+    for key in ("set", "sampled"):
+        if old.get(key) != new.get(key):
+            bad.append(f"different {key}: {old.get(key)} and {new.get(key)}")
+    graded = "judges" in old and "judges" in new
+    if graded:
+        if not valid_judges(old) or not valid_judges(new):
+            bad.append("invalid judge names or hashes")
+        if judge_info(old) != judge_info(new):
+            bad.append("different judges")
+    judges = set(old.get("judges") or []) if graded else set()
+    expected = sorted(set(arms) or {arm for f in (old, new) for decks in f["units"].values() for arm in decks})
+    for i in sorted(old["units"].keys() | new["units"].keys()):
+        if i not in old["units"] or i not in new["units"]:
+            bad.append(f"{i}: missing unit")
+            continue
         a, b = old["units"][i], new["units"][i]
-        for arm in arms or sorted(set(a) & set(b)):
+        for arm in expected:
+            if arm not in a or arm not in b:
+                bad.append(f"{i} {arm}: missing arm")
+                continue
             n += 1
             if a[arm]["cards"] != b[arm]["cards"]:
                 bad.append(f"{i} {arm}: another deck")
-            elif "grades" in a[arm] and "grades" in b[arm]:
-                x, y = a[arm]["grades"], b[arm]["grades"]
-                bad += [f"{i} {arm}: {m} {x[m]} and {y[m]}" for m in x if m in y and abs(x[m] - y[m]) > 1e-4]
+            elif graded or ("grades" in a[arm] and "grades" in b[arm]):
+                x, y = a[arm].get("grades") or {}, b[arm].get("grades") or {}
+                for m in sorted(x.keys() | y.keys() | judges):
+                    p, q = x.get(m), y.get(m)
+                    if not finite(p) or not finite(q) or abs(p - q) > 1e-4:
+                        bad.append(f"{i} {arm}: {m} {p} and {q}")
     return n, bad
 
 
@@ -111,23 +159,25 @@ def differences(units, arm, base, measure, changed=False):
 
 
 def mean(x):
-    """(mean, standard error, how many)."""
+    """(mean, standard error, how many), with None for undefined estimates."""
     x = np.asarray(x, dtype=float)
     if len(x) < 2:
-        return (float(x.mean()) if len(x) else math.nan), math.nan, len(x)
+        return (float(x.mean()) if len(x) else None), None, len(x)
     return float(x.mean()), float(x.std(ddof=1) / len(x) ** 0.5), len(x)
 
 
 def over_sets(readings):
     """The equal-weight mean of independent sets' readings."""
     m, se, n = zip(*readings)
-    return sum(m) / len(m), math.sqrt(sum(x * x for x in se)) / len(se), sum(n)
+    estimate = None if None in m else sum(m) / len(m)
+    error = None if None in se else math.sqrt(sum(x * x for x in se)) / len(se)
+    return estimate, error, sum(n)
 
 
 def holds(rule, r):
     """Whether a reading (mean, SE, n) meets a rule. A reading with no SE never does."""
     m, se, _ = r
-    if not (math.isfinite(m) and math.isfinite(se)):
+    if not (finite(m) and finite(se)):
         return False
     return ((rule.at_least is None or m >= rule.at_least)
             and (rule.ses is None or m >= rule.ses * se and m > 0)
@@ -144,14 +194,15 @@ def words(rule):
 
 
 def fmt(r):
-    return "n/a" if not math.isfinite(r[1]) else f"{r[0]:+.3f} ({r[1]:.3f})"
+    return "n/a" if not finite(r[1]) else f"{r[0]:+.3f} ({r[1]:.3f})"
 
 
 def read_arm(sets, e, arm):
     """{"measures": {set: {measure: reading}}, "rules": [[rule, {set: [reading, holds]}]], "passes"}."""
     base = e.arms[0].name
     sample = next(iter(next(iter(sets.values())).values()))[base]["grades"]
-    measures = [m for m in sample if all(m in d[base]["grades"] for u in sets.values() for d in u.values())]
+    measures = [m for m in sample if all(m in d[base]["grades"] and m in d[arm]["grades"]
+                                        for u in sets.values() for d in u.values())]
     out = {"measures": {s: {m: mean(differences(u, arm, base, m)) for m in measures} for s, u in sets.items()},
            "changed": {s: float(np.mean([d[arm]["cards"] != d[base]["cards"] for d in u.values()])) for s, u in sets.items()},
            "rules": []}
@@ -204,7 +255,7 @@ def main(argv=None):
     s = sub.add_parser("same")
     s.add_argument("old")
     s.add_argument("new")
-    s.add_argument("--arms", nargs="*", default=[], help="Only these (default: all that both files have)")
+    s.add_argument("--arms", nargs="+", default=[], help="Require only these arms (default: all arms in either file)")
     s.add_argument("--least", type=int, default=1, help="Fail if fewer decks than this can be compared")
     args = ap.parse_args(argv)
     if args.cmd == "same":
@@ -218,7 +269,7 @@ def main(argv=None):
         return 1
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
-            json.dump(rep, f, indent=1)
+            json.dump(rep, f, indent=1, allow_nan=False)
     return 0
 
 

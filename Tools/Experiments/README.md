@@ -41,18 +41,35 @@ EXPERIMENT = Experiment(
 
 ## Running it
 
-```sh
-SET=SNC
-curl -fsSLo games.csv.gz "https://data.17landscapes.com/analysis_data/game_data/game_data_public.$SET.PremierDraft.csv.gz"
-curl -fsSLo dataset.json.gz "https://unrealities.github.io/MTGA_Draft_17Lands/${SET}_PremierDraft_All_Data.json.gz"
+The example requires both sets. From the repository root, run the following
+commands with Poetry installed. Keep the input dumps for repeat runs.
 
-cd Tools/Experiments && export PYTHONHASHSEED=0
-poetry run python ratings.py --games ../../games.csv.gz --dataset ../../dataset.json.gz --out a.json.gz b.json.gz
-poetry run python pools.py --games ../../games.csv.gz --n 40000 --salt example-1 --out pools.json.gz
-poetry run python lab.py build --src ../.. --experiment example.py --units pools.json.gz --ratings a.json.gz b.json.gz --set $SET --out built.json.gz
-poetry run python lab.py grade --src ../.. --built built.json.gz --ratings a.json.gz b.json.gz --cast --out graded/$SET.json.gz
-poetry run python compare.py report --experiment example.py graded/*.json.gz
+```sh
+set -e
+cd Tools/Experiments
+export PYTHONHASHSEED=0
+for SET in SNC TDM
+do
+    N=40000
+    if [ "$SET" = TDM ]
+    then
+        N=10000
+    fi
+    mkdir -p "$SET"
+    curl -fsSLo "$SET/games.csv.gz" "https://data.17landscapes.com/analysis_data/game_data/game_data_public.$SET.PremierDraft.csv.gz"
+    curl -fsSLo "$SET/dataset.json.gz" "https://unrealities.github.io/MTGA_Draft_17Lands/${SET}_PremierDraft_All_Data.json.gz"
+    poetry run python ratings.py --games "$SET/games.csv.gz" --dataset "$SET/dataset.json.gz" --out "$SET/a.json.gz" "$SET/b.json.gz"
+    poetry run python pools.py --games "$SET/games.csv.gz" --n "$N" --salt example-1 --out "$SET/pools.json.gz"
+    poetry run python lab.py build --src ../.. --experiment example.py --units "$SET/pools.json.gz" --ratings "$SET/a.json.gz" "$SET/b.json.gz" --set "$SET" --out "$SET/built.json.gz"
+    poetry run python lab.py grade --src ../.. --built "$SET/built.json.gz" --ratings "$SET/a.json.gz" "$SET/b.json.gz" --cast --out "graded/$SET.json.gz"
+done
+poetry run python compare.py report --experiment example.py graded/SNC.json.gz graded/TDM.json.gz
 ```
+
+For a set used to train C and C+, `pools.py` estimates which drafts to exclude
+from the current dump. Updates to the public dump can change that selection.
+For a held-out evaluation, give `--training-games` the original training
+dump for that set. Use `--used` to exclude any pools you inspected earlier.
 
 For `on="drafts"`, sample with `AdvisorReplay/sample.py` in place of `pools.py`.
 
@@ -83,9 +100,16 @@ Each of these can turn a result around:
 
 `report` shows no reading unless every set and unit is there once, at most 5% of
 units were left out, every deck has 40 cards from its pool and a grade from every
-judge, and every file was graded on the same ratings by the same judges.
+judge, and each set uses the same two rating halves throughout. Pool experiments
+require identical pools across arms. The grader records the app scorer and judge
+file hashes so a different model with the same name cannot slip into a report.
 
-`compare.py same` is the regression check. Run it on:
+`compare.py same` checks all sampled IDs and arms. Pass `--arms shipped` to
+restrict the check to a saved baseline. When comparing graded runs, the grade
+names and finite values must match within 0.0001. The report writes JSON
+`null` for estimates or standard errors with too few observations.
+
+Use the regression check in both cases below.
 
 1. two builds with different `PYTHONHASHSEED`s;
 2. the base arm against a saved run, after any change to this folder.

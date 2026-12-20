@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -69,7 +70,8 @@ def broken(**over):
     (graded("BBB", 18, sampled=20, left_out={"no deck": 2}), "left out"), (graded("BBB", judges=["D"]), "different judges"),
     (graded("BBB", 18, sampled=20), "units read"), (broken(cards={"X": 39}), "39 cards"),
     (broken(cards={"Z": 40}), "aren't in the pool"), (broken(grades={}), "no C"),
-    (broken(grades={"C": float("nan")}), "no C")])
+    (broken(grades={"C": float("nan")}), "no C"), (broken(grades={"C": None}), "no C"),
+    (broken(grades=None), "no C"), (broken(grades={"C": 55, "cast_t3": float("nan")}), "no cast_t3")])
 def test_a_failed_check_shows_no_reading(second, why):
     text = []
     assert compare.report([graded("AAA"), second], E, text.append) is None
@@ -87,6 +89,53 @@ def test_a_rule_on_casting_needs_it_only_where_decks_differ():
     assert compare.report([d], e, lambda t: None)["new"]["passes"]
 
 
+def test_only_pool_experiments_require_the_same_pool_for_all_arms():
+    files = [graded("AAA"), broken(pool={"X": 44, "Y": 46})]
+    assert "different pools" in "\n".join(compare.gather(files, E)[1])
+    assert not compare.gather(files, replace(E, on="drafts"))[1]
+
+
+def test_optional_measure_missing_on_one_arm_is_omitted_from_the_table():
+    files = [graded(s) for s in E.units]
+    for f in files:
+        for decks in f["units"].values():
+            decks["base"]["grades"]["cast_t3"] = 80.0
+    rep = compare.report(files, E, lambda t: None)
+    assert set(rep["new"]["measures"]["AAA"]) == {"C"}
+
+
+def test_judge_hashes_must_match_across_shards_and_sets():
+    files = [graded("AAA", 10), graded("AAA", 10, first=10), graded("BBB")]
+    for f in files:
+        f["judge_hashes"] = {"C": "v1"}
+    assert not compare.gather(files, E)[1]
+    for f in files[1:]:
+        f["judge_hashes"] = {"C": "v2"}
+        assert "different judges" in "\n".join(compare.gather(files, E)[1])
+        del f["judge_hashes"]
+        assert compare.gather(files, E)[1]
+        f["judge_hashes"] = {"C": "v1"}
+
+
+def test_judge_hashes_must_identify_every_judge_if_present():
+    files = [graded(s, judge_hashes={"D": "v1"}) for s in E.units]
+    assert compare.gather(files, E)[1]
+    assert compare.same(files[0], files[0])[1]
+
+
+@pytest.mark.parametrize("changed, reading", [(99, [None, None, 0]), (20, [pytest.approx(0.9), None, 2])])
+def test_json_uses_null_for_missing_estimates(tmp_path, monkeypatch, changed, reading):
+    e = replace(E, rules=(Rule("C", above=0, changed=True),), each_set=False)
+    files = {"AAA": graded("AAA", first=1, changed=changed), "BBB": graded("BBB", first=1, changed=changed)}
+    monkeypatch.setattr(compare, "read", files.__getitem__)
+    monkeypatch.setattr(compare.ex, "load", lambda path: e)
+    path = tmp_path / "report.json"
+    assert compare.main(["report", "--experiment", "test", "AAA", "BBB", "--json", str(path)]) == 0
+    rep = json.loads(path.read_text())["new"]
+    assert rep["rules"][0][1]["mean of sets"] == [reading, False]
+    assert not rep["passes"]
+
+
 def test_same_sees_a_changed_deck_and_a_changed_grade():
     a, b = graded("AAA"), graded("AAA")
     assert compare.same(a, b) == (40, [])
@@ -94,3 +143,47 @@ def test_same_sees_a_changed_deck_and_a_changed_grade():
     b["units"]["AAA3"]["base"]["grades"]["C"] = 56.0
     assert len(compare.same(a, b)[1]) == 2
     assert compare.same(a, b, ["base"])[0] == 20
+
+
+def test_same_checks_coverage_and_all_requested_arms():
+    a, b = graded("AAA"), graded("AAA")
+    del b["units"]["AAA1"]["new"]
+    assert compare.same(a, b)[1] and compare.same(b, a)[1]
+    assert compare.same(a, b, ["base"]) == (20, [])
+    assert compare.same(a, b, ["new"])[1]
+    assert compare.same(a, b, ["missing"])[1]
+    del b["units"]["AAA1"]
+    assert compare.same(a, b, ["base"])[1] and compare.same(b, a, ["base"])[1]
+
+
+@pytest.mark.parametrize("grades", [None, {}, {"C": 55.0, "extra": 1}, {"C": float("nan")}, {"C": float("inf")}, {"C": None}])
+def test_same_checks_every_grade_in_both_directions(grades):
+    a, b = graded("AAA"), graded("AAA")
+    b["units"]["AAA1"]["new"]["grades"] = grades
+    assert compare.same(a, b)[1] and compare.same(b, a)[1]
+
+
+def test_same_requires_grades_only_when_both_files_are_graded():
+    a, b = graded("AAA"), graded("AAA")
+    for decks in b["units"].values():
+        for d in decks.values():
+            del d["grades"]
+    assert compare.same(a, b)[1]
+    assert compare.same(b, b)[1]
+    del b["judges"]
+    assert compare.same(a, b) == (40, [])
+    assert compare.same(b, b) == (40, [])
+
+
+def test_same_checks_judge_hashes():
+    a = graded("AAA", judge_hashes={"C": "v1"})
+    assert compare.same(a, graded("AAA", judge_hashes={"C": "v2"}))[1]
+    assert compare.same(a, graded("AAA"))[1]
+
+
+def test_same_least_still_counts_only_compared_decks(monkeypatch):
+    monkeypatch.setattr(compare, "read", lambda path: graded("AAA"))
+    args = ["same", "one", "two", "--arms", "base", "--least"]
+    assert compare.main([*args, "20"]) == 0
+    assert compare.main([*args, "21"]) == 1
+    assert compare.main(["same", "one", "two", "--arms", "base", "base", "--least", "21"]) == 1

@@ -1,7 +1,6 @@
 """The kit on the app itself, with the MKM dataset the app's tests use."""
 
 import copy
-import gzip
 import json
 import os
 
@@ -48,12 +47,15 @@ def draft(names, picks=15):
 
 def test_build_grade_and_report(tmp_path, names):
     path = lambda n: str(tmp_path / n)
-    with gzip.open(path("r.gz"), "wt", encoding="utf-8") as f, open(DATASET, encoding="utf-8") as d:
-        f.write(d.read())
+    with open(DATASET, encoding="utf-8") as f:
+        data = json.load(f)
+    lab.write(path("a.gz"), data)
+    next(iter(data["card_ratings"].values()))["deck_colors"]["All Decks"]["gihwr"] = 52.0
+    lab.write(path("b.gz"), data)
     (tmp_path / "e.py").write_text(EXPERIMENT)
     units = [{"id": f"d{k}", "pool": {n: 1 for n in names[k::5][:45]}} for k in (1, 2)]
     lab.write(path("units.gz"), units)
-    ratings = ["--ratings", path("r.gz"), path("r.gz")]
+    ratings = ["--ratings", path("a.gz"), path("b.gz")]
     common = ["build", "--src", ROOT, "--experiment", path("e.py"), "--units", path("units.gz"), "--set", "MKM", *ratings]
     lab.main([*common, "--out", path("all.gz")])
     for arm in ("shipped", "worst"):
@@ -144,3 +146,64 @@ def test_missing_spells_are_charged_by_the_pools_own_size(app, names):
         short.remove(c)
     score = lambda size: judges.deck_facts(app.reader, lab.named(short), size)["score"]
     assert score(28) > score(45) == score(42)
+
+
+def test_custom_builders_cannot_change_the_input_pool_or_later_arms(app, names):
+    from collections import Counter
+    from experiment import Arm, Variant
+
+    def trim(app, pool):
+        pool[0]["types"].append("changed")
+        pool.pop()
+        return pool
+
+    def keep(app, pool):
+        return pool
+
+    unit = {"id": "p", "pool": {n: 1 for n in names[:3]}}
+    cards = app.cards(names[:3])
+    before = copy.deepcopy(cards)
+    arms = [Arm("trim", deck=Variant(call=trim)), Arm("keep", deck=Variant(call=keep))]
+    got = lab.build_unit(app, unit, arms, "pools", Counter())
+    assert got["trim"]["pool"] == got["keep"]["cards"] == lab.named(before)
+    assert app.cards(names[:3]) == before
+
+
+def test_custom_drafter_cannot_change_cards_for_later_picks(app, names):
+    from experiment import Variant
+
+    def pick(app, pack, pool, r, p):
+        pack[0]["types"].clear()
+        pool[0]["types"].clear()
+        return {pack[0]["name"]: 1}
+
+    cards = app.cards(names[:2])
+    before = copy.deepcopy(cards)
+    lab.Drafter(app, Variant(call=pick)).advise(cards[:1], cards[1:], 1, 2)
+    assert cards == before
+
+
+def test_judge_hashes_record_model_contents(app):
+    c = judges.Judge("C")
+    score = judges.DeckScore(app.scorer)
+    orig = lab.judge_hashes([score, c])
+    assert set(orig) == {"deck score", "C"}
+    c.spec["c0"] += 1
+    assert lab.judge_hashes([score, c])["C"] != orig["C"]
+    with pytest.raises(SystemExit, match="duplicate"):
+        lab.judge_hashes([c, judges.Judge("C")])
+
+
+def test_one_ratings_file_cannot_supply_both_halves(tmp_path):
+    a, b = str(tmp_path / "a.gz"), str(tmp_path / "b.gz")
+    lab.write(a, {"same": True})
+    lab.write(b, {"same": True})
+    with pytest.raises(SystemExit, match="distinct"):
+        lab.rating_hashes([a, b])
+
+
+def test_example_leaves_out_an_empty_build_list(app, monkeypatch):
+    from example import best_by_c_plus
+
+    monkeypatch.setattr(app, "builds", lambda pool: [])
+    assert not best_by_c_plus(app, [])
