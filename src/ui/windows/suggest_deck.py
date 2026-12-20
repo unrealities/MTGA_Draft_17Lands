@@ -44,6 +44,7 @@ class SuggestDeckPanel(ttk.Frame):
         self.suggestions: Dict[str, Any] = {}
         self.current_deck_list: List[Dict] = []
         self.current_sb_list: List[Dict] = []
+        self.current_build_context = None
         self.current_archetype_key: str = ""
 
         self.is_building = False
@@ -109,7 +110,9 @@ class SuggestDeckPanel(ttk.Frame):
                 text="Custom Builder",
                 bootstyle="info-outline",
                 command=lambda: self.on_export_custom(
-                    self.current_deck_list, self.current_sb_list
+                    self.current_deck_list,
+                    self.current_sb_list,
+                    self.current_build_context,
                 ),
             )
             self.btn_export_builder.pack(side="right", padx=Theme.scaled_val(5))
@@ -345,6 +348,7 @@ class SuggestDeckPanel(ttk.Frame):
 
         self.current_deck_list = []
         self.current_sb_list = []
+        self.current_build_context = None
 
         notebook = getattr(self, "notebook", None)
         deck_frame = getattr(self, "deck_frame", None)
@@ -1244,6 +1248,7 @@ class SuggestDeckPanel(ttk.Frame):
 
         self.current_deck_list = data.get("deck_cards", [])
         self.current_sb_list = data.get("sideboard_cards", [])
+        self.current_build_context = data.get("build_context")
 
         def card_sort_key(x):
             return (

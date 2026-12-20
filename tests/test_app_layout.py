@@ -39,6 +39,36 @@ class TestAppLayoutManager:
         # Verify panels are injected into the notebook
         assert len(layout.notebook.tabs()) == 6
 
+    def test_export_uses_selected_build_for_auto_optimize(self, mock_app):
+        from src.advisor.deck_builder import BuildContext
+
+        layout = AppLayoutManager(mock_app)
+        layout.build()
+        suggest, custom = layout.panel_suggest, layout.panel_custom
+        context = BuildContext(("G", "R", "B"), ("B",), 42)
+        deck = [
+            {"name": "Hybrid", "count": 12, "mana_cost": "{G/U}",
+             "types": ["Creature"]},
+            {"name": "Burn", "count": 10, "mana_cost": "{R}", "types": ["Instant"]},
+            {"name": "Splash", "count": 1, "mana_cost": "{B}", "types": ["Creature"]},
+            {"name": "Mountain", "count": 17, "types": ["Land"]},
+        ]
+        suggest.suggestions = {
+            "Splash": {"deck_cards": deck, "build_context": context}
+        }
+        suggest._on_deck_selection_change("Splash")
+        suggest.btn_export_builder.invoke()
+        with patch.object(custom, "after"), patch(
+            "src.card_logic.optimize_deck", return_value=(deck, [], {}, "")
+        ) as optimize:
+            custom._run_auto_optimize_task()
+
+        # The imported build pays the hybrid with green even without solid green pips.
+        assert optimize.call_args.args[2:4] == ("RG", ["G", "R", "B"])
+        assert optimize.call_args.kwargs["build_context"] == context
+        custom._clear_deck()
+        assert custom.build_context is None
+
     def test_toggle_tabs_visibility(self, mock_app):
         """Verify that clicking 'Hide Tabs' collapses the lower pane correctly."""
         layout = AppLayoutManager(mock_app)

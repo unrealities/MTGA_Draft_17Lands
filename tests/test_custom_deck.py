@@ -105,6 +105,7 @@ class TestCustomDeckPanel:
         """The optimizer looks up deck_colors[archetype_key]; the key must be
         WUBRG-ordered like the dataset, not alphabetical (issue #203)."""
         panel = MagicMock()
+        panel.build_context = None
         panel.deck_list = [
             {"name": color, "count": count, "types": ["Creature"], "mana_cost": "{" + color + "}"}
             for color, count in zip(colors, [12, 10, 1])
@@ -122,6 +123,8 @@ class TestCustomDeckPanel:
 
         assert mock_opt.call_args[0][2] == expected_key
         assert set(mock_opt.call_args[0][3]) == set(colors)
+        assert mock_opt.call_args[0][4] is panel.draft.retrieve_set_metrics()
+        assert mock_opt.call_args.kwargs["build_context"] is None
 
     def test_auto_lands_empty_spells(self, root):
         """Verify Auto-lands does not divide by zero if deck has 0 spells."""
@@ -245,6 +248,24 @@ class TestCustomDeckPanel:
         assert len(panel.deck_list) == 1
         assert panel.deck_list[0]["name"] == "New Main Card"
         assert len(panel.sb_list) == 1
+
+    def test_manual_spell_changes_and_new_drafts_reset_imported_scoring(self, root):
+        from src.advisor.deck_builder import BuildContext
+
+        draft = MagicMock()
+        panel = CustomDeckPanel(root, draft, Configuration(), MagicMock())
+        context = BuildContext(("G", "U", "R"), (), 42)
+        deck = [{"name": "Bear", "count": 1, "types": ["Creature"]}]
+        panel.import_deck(deck, [], context)
+        panel._add_specific_basic("Forest")
+        assert panel.build_context == context
+        panel._move_card(panel.deck_list, panel.sb_list, "Bear")
+        assert panel.build_context is None
+
+        panel.import_deck(deck, [], context)
+        draft.retrieve_taken_cards.return_value = []
+        panel.refresh()
+        assert panel.build_context is None
 
     def test_render_deck_stats_logic(self, root):
         """Verify the UI analytics function correctly parses Pip requirements and Card Types."""
