@@ -97,10 +97,11 @@ def win_rate(score, scorer):
     return 100.0 / (1.0 + math.exp(-log_odds))
 
 
-def simulate_draft(app, draft, counts):
-    """The advisor's own draft from these packs and its deck, or None.
+def draft_pool(app, draft, counts, stats=None):
+    """The cards the advisor takes from these packs, in pick order, or None.
 
-    app is replay.App; counts a Counter of what the simulation did."""
+    app is replay.App; counts a Counter of what the simulation did. stats, a
+    dict, gets how often the advisor agreed with the drafter."""
     rows = card_names(draft)
     if {k[0] for k in rows} != set(range(1, ROUNDS + 1)):
         counts["drafts: a whole pack missing from the dump"] += 1
@@ -145,14 +146,22 @@ def simulate_draft(app, draft, counts):
             if mine != theirs:
                 pending[slot].append((mine, theirs))
             counts["picks"] += 1
-    pool = app.cards(pool)
+    if stats is not None:
+        stats.update(agree=agree, decided=decided, wheel_swaps=swaps_fired)
+    return app.cards(pool)
+
+
+def simulate_draft(app, draft, counts):
+    """The advisor's own draft from these packs and its deck, or None."""
+    stats = {}
+    pool = draft_pool(app, draft, counts, stats)
+    if pool is None:
+        return None
     how, deck = first_deck(app, pool)
     counts[f"decks: {how}"] += 1
     return {
         "win": deck_win(app, deck, len(pool)),
-        "agree": agree,
-        "decided": decided,
-        "wheel_swaps": swaps_fired,
+        **stats,
         "deck": how,
         "cards": [packed(c) for c in deck],
         "pool_size": len(pool),
