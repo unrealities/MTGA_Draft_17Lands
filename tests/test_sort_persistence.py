@@ -191,6 +191,30 @@ class TestSortGroupMapping:
 
 
 class TestReapplySort:
+    def test_main_pack_refresh_preserves_mini_only_tier_sort(self, root):
+        config = make_config({"pack": {"column": "gihwr", "reverse": True}})
+        main = make_tree(root, ("name", "gihwr"), "pack_table", config)
+        mini = make_tree(
+            root, ("name", "gihwr", "TIER0"), "overlay_table", config
+        )
+        with patch(WRITE_CFG):
+            mini._handle_sort("TIER0")
+
+        # Each new pack refreshes the hidden dashboard before Mini.
+        for name, rate, tier in [("Alpha", "63%", "C"), ("Beta", "52%", "A")]:
+            main.insert("", "end", values=(name, rate))
+            mini.insert("", "end", values=(name, rate, tier))
+        with patch(WRITE_CFG) as write:
+            main.reapply_sort()
+            mini.reapply_sort()
+
+        assert get_col_values(mini) == ["Beta", "Alpha"]
+        assert config.settings.table_sort_states["pack"] == {
+            "column": "TIER0",
+            "reverse": True,
+        }
+        write.assert_not_called()
+
     def test_reapply_restores_order_after_reload(self, root):
         """Simulate a new pick: delete rows, re-insert shuffled, call reapply_sort."""
         tree = make_tree(root, view_id="pack_table", config=make_config())
