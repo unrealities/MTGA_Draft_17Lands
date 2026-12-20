@@ -129,8 +129,8 @@ class AppLayoutManager:
             self.notebook,
             self.app.orchestrator.scanner,
             self.config,
-            on_export_custom=lambda deck, sb: [
-                self.panel_custom.import_deck(deck, sb),
+            on_export_custom=lambda deck, sb, build_context: [
+                self.panel_custom.import_deck(deck, sb, build_context),
                 self.notebook.select(self.panel_custom),
             ],
             app_context=self.app,

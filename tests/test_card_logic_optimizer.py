@@ -138,6 +138,51 @@ def test_optimize_deck_prefers_a_smaller_upgrade_that_drops_a_splash(
 
 
 @patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
+def test_optimize_imported_soup_keeps_three_main_colors(mock_sim, monkeypatch):
+    """Cutting one red card leaves three main colors and lowers Soup's Power.
+    The same swap saves a splash penalty for a deck built with red as a splash.
+    """
+    from src.advisor import deck_builder as db
+
+    pool = (
+        [spell("Bear", 55.0, colors=["G"])] * 11
+        + [spell("Bird", 55.0, "{1}{U}", colors=["U"])] * 10
+        + [spell("Burn", 54.0, "{1}{R}", colors=["R"])] * 2
+        + [spell("Artifact", 53.0, "{2}", colors=[])]
+    )
+    monkeypatch.setattr(db, "GLOBAL_DECK_CACHE", {})
+    monkeypatch.setattr(db, "identify_top_pairs", lambda *args: [])
+    (soup,) = db.suggest_deck(pool, METRICS, None).values()
+    deck, sb = soup["deck_cards"], soup["sideboard_cards"]
+    context = soup["build_context"]
+    assert context == db.BuildContext(("U", "R", "G"), (), len(pool))
+    args = deck, sb, "UG", soup["colors"], METRICS
+    custom, _, _, _ = optimize_deck(*args)
+    assert context.score(custom, METRICS)[0] < soup["rating"]
+
+    optimized, _, _, _ = optimize_deck(*args, build_context=context)
+    assert optimized == deck
+
+    splash = db.BuildContext(("G", "U", "R"), ("R",), len(pool))
+    optimized, _, _, _ = optimize_deck(*args, build_context=splash)
+    assert optimized == custom
+
+
+@patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
+def test_no_swap_message_only_covers_the_checked_candidates(mock_sim, base_deck_and_sb):
+    deck, _ = base_deck_and_sb
+    sb = [spell(f"Pair favorite {i}", 50.0, pair_wr=60.0) for i in range(5)]
+    sb.append(spell("Sixth", 58.0, pair_wr=56.0))
+    unchanged, _, _, note = optimize_deck(deck, sb, "G", ["G"], METRICS)
+    assert unchanged == deck
+    assert note == "None of the swaps checked improved the deck score."
+
+    # The sixth card improves the deck once it enters the top five.
+    improved, _, _, _ = optimize_deck(deck, sb[1:], "G", ["G"], METRICS)
+    assert any(c["name"] == "Sixth" for c in improved)
+
+
+@patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
 def test_optimize_deck_tries_the_next_best_when_the_best_lowers_the_score(
     mock_sim, base_deck_and_sb
 ):
@@ -162,7 +207,7 @@ def test_optimize_deck_never_brings_in_an_unrated_spell(mock_sim, base_deck_and_
     )
 
     assert final_deck == base_deck
-    assert "raises the deck score" in opt_note
+    assert "swaps checked" in opt_note
 
 
 @patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
@@ -196,7 +241,7 @@ def test_optimize_deck_skips_uncastable_and_land_sideboard_cards(
     assert final_deck == base_deck
     assert final_sb == base_sb
     assert final_stats is not None
-    assert "no castable sideboard spell raises the deck score" in opt_note
+    assert "swaps checked" in opt_note
 
 
 @pytest.mark.parametrize("sb_wr", [51.0, 50.0])
@@ -216,7 +261,7 @@ def test_optimize_deck_keeps_deck_when_best_sideboard_spell_rates_no_higher(
     assert final_deck == base_deck
     assert final_sb == base_sb
     assert final_stats is not None
-    assert "raises the deck score" in opt_note
+    assert "swaps checked" in opt_note
 
 
 @patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)

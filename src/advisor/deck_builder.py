@@ -5,6 +5,8 @@ AI Deck Suggester and Auto-Optimizer. Generates distinct archetype variants.
 
 import copy
 import logging
+from typing import NamedTuple
+
 from src import constants
 from src.card_utils import get_functional_cmc, stack_cards
 from src.utils import normalize_color_string
@@ -97,6 +99,17 @@ def score_build(deck, colors, pool_size, metrics, splash=(), tier_data=None):
     )
 
 
+class BuildContext(NamedTuple):
+    """Inputs to Power that cannot be recovered from a suggested deck's cards."""
+
+    colors: tuple[str, ...]
+    splash: tuple[str, ...]
+    pool_size: int
+
+    def score(self, deck, metrics):
+        return score_build(deck, self.colors, self.pool_size, metrics, splash=self.splash)
+
+
 def clear_deck_cache():
     GLOBAL_DECK_CACHE.clear()
 
@@ -144,12 +157,20 @@ def _swap_one(deck, sb, out_card, in_card):
     return new_deck, new_sb
 
 
-def optimize_deck(base_deck, base_sb, archetype_key, colors, metrics):
-    """Auto-Optimize: make the one-spell swap that raises the deck score most
-    ("Power Up"), or none if no swap raises it. Tries the deck's lowest-rated
-    spells against the highest-rated sideboard spells in its colors, by known
-    GIH win rate, falling back from archetype to All Decks. No simulation
-    chooses the swap; the result is simulated for display.
+def optimize_deck(
+    base_deck,
+    base_sb,
+    archetype_key,
+    colors,
+    metrics,
+    *,
+    build_context: BuildContext | None = None,
+):
+    """Make the best score-improving swap among the candidates, if any.
+
+    Shortlist spells by GIH win rate, falling back from archetype to All Decks.
+    Imported decks keep their original Power scoring context. Simulate only
+    the result for display.
     """
     total_cards = sum(c.get("count", 1) for c in base_deck)
     if total_cards != 40:
@@ -169,6 +190,10 @@ def optimize_deck(base_deck, base_sb, archetype_key, colors, metrics):
         return [c for c in cards if "Land" not in c.get("types", []) and get_wr(c) > 0]
 
     def score(deck):
+        if build_context is not None:
+            # A suggested Soup can have three main colors. Keep the same
+            # scoring rule for the original deck and every candidate swap.
+            return build_context.score(deck, metrics)[0]
         spells = [c for c in deck if "Land" not in c.get("types", [])]
         # The two colors with the most pips are the main ones, as for get_wr
         active = active_deck_colors(mana_color_demand(spells))
@@ -201,7 +226,7 @@ def optimize_deck(base_deck, base_sb, archetype_key, colors, metrics):
         _, (out_name, in_name), final_deck, final_sb = best
         note = f"Optimized: Power Up (-{out_name}, +{in_name})"
     elif weakest:
-        note = "Optimized: no castable sideboard spell raises the deck score"
+        note = "None of the swaps checked improved the deck score."
     else:
         note = "Optimized: no main-deck spell has a win rate to compare"
 
@@ -299,13 +324,12 @@ def suggest_deck(
                 sorted([f"{c['name']}:{c.get('count', 1)}" for c in opt_deck])
             )
 
+            build_context = BuildContext(tuple(colors), tuple(splash), pool_size)
             if deck_sig in simulated_cache:
                 opt_stats, score, breakdown = simulated_cache[deck_sig]
             else:
                 opt_stats = simulate_deck(opt_deck, iterations=10000)
-                score, breakdown = score_build(
-                    opt_deck, colors, pool_size, metrics, splash=splash
-                )
+                score, breakdown = build_context.score(opt_deck, metrics)
                 simulated_cache[deck_sig] = (opt_stats, score, breakdown)
 
             sig = tuple(
@@ -322,6 +346,7 @@ def suggest_deck(
                 "record": estimate_record(score, is_bo3),
                 "deck_cards": opt_deck,
                 "sideboard_cards": opt_sb,
+                "build_context": build_context,
                 "colors": active_colors,
                 "identity_colors": identity_colors,
                 "breakdown": breakdown,
