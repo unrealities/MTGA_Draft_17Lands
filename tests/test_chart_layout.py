@@ -74,14 +74,15 @@ def test_mana_curve_labels_fit(root, tk_scaling):
         assert not _overlaps(a, b), (a, b)
 
 
-def test_mana_curve_grows_with_display_scaling(root):
-    # Aqua Tk draws point-sized fonts at a fixed 72 DPI and ignores tk scaling.
-    if root.tk.call("tk", "windowingsystem") == "aqua":
-        pytest.skip("tk scaling does not enlarge fonts on macOS")
+def test_mana_curve_grows_with_larger_labels(root, monkeypatch):
+    # Some Tk builds keep cached font metrics after a live DPI change.
+    # Increase the actual fonts while leaving the minimum canvas height fixed.
     host = _host(root, SCALE_100, 600)
     small = ManaCurvePlot(host, ideal_distribution=[])
-    root.tk.call("tk", "scaling", SCALE_200)
+    font = Theme.scaled_font
+    monkeypatch.setattr(Theme, "scaled_font", lambda size, *args: font(size * 3, *args))
     large = ManaCurvePlot(host, ideal_distribution=[])
+    assert large.count_h > small.count_h
     assert int(large.canvas.cget("height")) > int(small.canvas.cget("height"))
 
 

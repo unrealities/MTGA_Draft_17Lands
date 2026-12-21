@@ -2,7 +2,7 @@
 
 Magic: The Gathering Arena draft tool that utilizes 17Lands data.
 
-**Version 4.36.** The draft advisor now considers how much each pick improves the deck you can build. Large adjustments appear in the card’s reasons. Dominaria players can enter either `DAR` or `DOM` in Datasets. See the [release notes](release_notes.txt).
+**Version 4.37.** Auto-Optimize now checks up to 25 swaps and takes the one that improves deck Power most. Suggest Deck keeps Safe Core in score order. Fetch lands need a legal target in the mana simulator, and Mini Mode remembers your tier sort between picks. See the [release notes](release_notes.txt).
 
 **This application will automatically support new sets as soon as the sets are released on Arena _and_ the data is available on the [17Lands card ratings](https://www.17lands.com/card_ratings) page.**
 
@@ -79,13 +79,14 @@ macOS actively quarantines unsigned apps downloaded from the internet. To run th
 ## Marquee Features
 
 - **Compositional Brain (v5.5):** A custom tactical engine that calculates a 0-100 `VALUE` score for cards in your pack. It dynamically weights raw Z-Score power, archetype win rates, color lane commitment, castability, curve needs, and each card's value to the deck your pool can build to suggest optimal picks. Look for the ⭐ symbol for elite "Bomb" picks. You can turn it off under `File -> Preferences...`.
-- **Auto-Optimize Deck** compares the lowest-rated spell in your 40-card deck with the highest-rated sideboard spell that fits its spell colors. It uses games-in-hand win rate for the two colors with the most mana symbols, counts every spell copy, and falls back to All Decks for cards missing a pair rating. A swap requires two known ratings and a strict improvement. Use Auto Lands to adjust your mana base.
+- **Suggest Deck** ranks builds by Power. The Safe Core label identifies a consistent build, even when a higher-scoring splash deck comes first.
+- **Auto-Optimize Deck** checks up to 25 one-spell swaps in your 40-card deck and makes the one that improves Power most. It tries your five lowest-rated spells against the five highest-rated sideboard spells that fit the deck's spell colors. Ratings are games-in-hand win rates for the two colors with the most mana symbols, or All Decks for cards missing a pair rating. Decks imported from Suggest Deck keep their original main and splash colors for scoring until you manually change the spells. If none of the swaps checked raises Power, the deck stays as it is. Use Auto Lands to adjust your mana base.
 - **Sealed Studio:** A fully interactive drag-and-drop workspace specifically tailored for Sealed deckbuilding. Features an AI Shell Generator that automatically builds the top 3 mathematically optimal deck variants for your specific pool (e.g., Safe 2-Color, Greedy Splash, Aggro Curve). Saved sessions are isolated by Arena entry, restored decks respect the current pool, and clipboard imports keep sideboard cards out of the main deck.
-- **Mana Base Tools:** Auto Lands uses the pip-based mana allocation rule to fill the land slots of a 40-card deck, counting every card copy. Nonbasic lands trimmed to make room move to the sideboard. It no longer searches simulated land permutations. Hybrid costs use a color the deck can pay rather than requiring both halves; generic and Phyrexian alternatives do not force an extra color. The advisor, splash checks and deck labels share these payment rules. Mana simulation uses the colors a source actually produces, one land drop per turn, and a shared mana budget for deploying ramp cards; its separate payment model and limitations are described in [Hybrid Mana](docs/hybrid-mana.md).
+- **Mana Base Tools:** Auto Lands uses the pip-based mana allocation rule to fill the land slots of a 40-card deck, counting every card copy. Nonbasic lands trimmed to make room move to the sideboard. It no longer searches simulated land permutations. Hybrid costs use a color the deck can pay rather than requiring both halves; generic and Phyrexian alternatives do not force an extra color. The advisor, splash checks and deck labels share these payment rules. The simulator reads land abilities and checks for a distinct legal target still in the library for each fetch land. It allows one land drop per turn and shares a mana budget across ramp cards. See [Hybrid Mana](docs/hybrid-mana.md) for the payment rules and limitations.
 - **Automated Cloud Datasets:** The Cloud ETL Pipeline compiles and distributes the latest 17Lands telemetry every day, using [MTGpile's Arena schedule](https://mtgpile.com/api/v1/events/arena/all.json), compiled from Wizards of the Coast's published schedules, to select active supported sets and formats. When you open the app, it syncs the data for active Arena events in the background. View the [live dataset calendar](https://unrealities.github.io/MTGA_Draft_17Lands/calendar.html), including the source update date, or read the [ETL documentation](docs/05-server-etl-pipeline.md).
 - **Event-Matched Statistics:** Startup and live scanning select statistics for the detected set and event format, including Pick-Two Traditional/Quick Draft and Traditional Sealed. A matching dataset you previously selected is retained; otherwise All users is preferred, followed by an available group for the same event. Resolved card IDs cache metadata only, so switching datasets cannot carry over old win rates. If no dataset matches the event, prior statistics are cleared; download the missing event from Datasets or select a dataset manually.
 - **Zero-Day Card Recognition:** Missing card metadata is resolved from your local MTG Arena SQLite database, with Scryfall as a fallback, in a background worker. The draft window stays responsive, and failed lookups retry automatically instead of permanently hiding cards.
-- **Mini Mode:** Click the `Mini Mode` button to hide the main dashboard and display a compact, draggable, always-on-top window. Perfect for single-monitor setups or playing seamlessly over the Arena client.
+- **Mini Mode:** Click the `Mini Mode` button to hide the main dashboard and display a compact, draggable, always-on-top window. Click a tier column to sort the pack. Mini Mode keeps that order as new packs arrive.
 - **Dynamic Columns:** You can customize the columns displayed in any table (Pack, Card Pool, Compare) by **Right-Clicking the column header**. Add specific 17Lands stats or remove ones you don't need. The app remembers your layout automatically.
 - **Themes & Mana Flairs:** Under the `Theme` menu, you can select custom "Mana Flairs" (Forest, Island, Swamp, Mountain, Plains, Wastes) or fall back to your Native OS System theme.
 
@@ -218,6 +219,10 @@ measure lane accuracy, preserve pick order when reconstructing pools, and can
 replay drafts on ratings rebuilt without those drafts' games. An optional
 simulation lets each advisor pick its own cards and grades both resulting decks
 with the same deck scorer.
+The [Experiments guide](Tools/Experiments/README.md) shows how to compare
+draft policies or deck builders on the same sample using separate ratings
+for building and grading.
+
 See the [lane-accuracy results](experiments/2026-11-15-lane-accuracy/RESULTS.md)
 and [joint-removal replay](experiments/2026-11-15-joint-removals/RESULTS.md)
 for evidence and limitations. These observational results do not establish the
@@ -240,6 +245,7 @@ This project uses `pytest` with `pytest-cov` for unit testing.
 poetry run pytest tests/
 poetry run pytest Tools/AdvisorReplay/tests
 poetry run pytest Tools/DeckScoreFit/tests
+poetry run pytest Tools/Experiments/tests
 ```
 
 To run tests with coverage reporting:

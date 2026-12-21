@@ -100,10 +100,9 @@ class TestFilterFixing:
         a = _parse_deck_to_arrays([forest, prism, spell, filler])
         # On the play: the opening hand plus two draws by turn 3
         return _castable_on_turn(
-            np.arange(40), 0, 9, 3, a.is_land, a.is_ramp, a.is_filter,
-            a.costs, a.mana_produced, a.pips, a.pip_count, a.generic,
+            a, np.arange(len(a.is_land)), 0, 9, 3,
             np.zeros(MAX_SOURCES, dtype=np.int32),
-            np.zeros(MAX_SOURCES, dtype=np.int32),
+            np.zeros(32, dtype=np.int32),
             np.zeros(32, dtype=np.int32),
         )
 

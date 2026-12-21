@@ -912,8 +912,9 @@ class ModernTreeview(ttk.Treeview):
         rev = self.column_sort_state[column]
         self.active_sort_column = column
 
-        # Persist the sort state centrally so it survives windows swaps
-        if self.config and self.view_id:
+        # Only a header click changes the shared preference. During refresh
+        # a sibling table may fall back to a column it still has.
+        if force_reverse is None and self.config and self.view_id:
             if not hasattr(self.config.settings, "table_sort_states"):
                 self.config.settings.table_sort_states = {}
 

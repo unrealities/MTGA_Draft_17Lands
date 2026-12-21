@@ -125,6 +125,7 @@ Evaluates the user's custom deck by running a **10,000-game Monte Carlo simulati
 - Simulates every card copy for decks of 40 cards or more; larger decks are no longer truncated to 40 (4.33). Decks smaller than 40 are not simulated.
 - Applies pro-level London mulligan heuristics.
 - Calculates probabilities for `cast_t2/t3/t4`, Mana Screw, Mana Flood, and Color Screw.
+- **Land abilities (4.37)** determine the colors available for a spell. Each fetch land needs a distinct eligible target still in the library. A search for a Forest can find a typed dual, while a search for a basic Forest cannot. The simulator chooses fetch targets and colors for each spell independently. It ignores tapped entry, spending restrictions and the effect of a search on later draws. See [Hybrid Mana](hybrid-mana.md).
 - **Mana filters** (Prophetic Prism, Chromatic Star), whose mana abilities cost as much mana as they make, count toward the colors a deck can cast but not toward its mana. Signets, Sol Ring, mana dorks and Treasure makers stay ramp.
 - **Repeatable results:** Every deck uses the same fixed random seed, and cards are put in a canonical order first, so a deck always gets the same results and card order or names don't change them.
 
@@ -143,7 +144,7 @@ The weights were fit to about 915,000 17Lands Premier Draft decks over twenty se
 
 Since 4.33, the Monte Carlo simulation's rates are shown with each build and don't change its score; color screw, mana screw and flood penalties are removed.
 
-Draft suggestions generate Consistent, splash and Domain / Soup candidates; the Tempo candidate is removed in 4.33. The best Safe Core is promoted to first place only when within six score points of the leader; otherwise it stays in score order. There is no longer a separate promotion to second place. Sealed Studio still generates its Aggro/Tempo shell using the quick curve builder.
+Draft suggestions generate Consistent, splash and Domain / Soup candidates; the Tempo candidate is removed in 4.33. The best Safe Core is labeled but stays in score order; it is no longer promoted to first place. Sealed Studio still generates its Aggro/Tempo shell using the quick curve builder.
 
 The **estimated record** (`[Est: 3.5 wins]`) converts the score to game-win log odds using `0.1503 + 0.05048 × (score − 75)`. It then estimates wins in a Premier Draft event that ends at 7 wins or 3 losses, or in three best-of-three Traditional Draft matches.
 
@@ -151,10 +152,14 @@ Version 4.35 adds a deck-value helper for advisor development. For each distinct
 
 ### D. On-Demand AI Auto-Optimizer
 
-The Auto-Optimize button makes one swap, **Power Up**, in a background task.
+The Auto-Optimize button checks for a one-spell upgrade, **Power Up**, in a background task.
 
-- The two colors with the most mana symbols among the deck's spell copies determine the GIH win-rate table. Equal pip counts follow WUBRG order. Sideboard spells may use any active spell color, including a splash. Each spell uses its pair rating when available, then its All Decks rating. The lowest-rated main-deck spell and the highest-rated eligible sideboard spell exchange one copy only when both have data and the incoming rate is higher.
+- The two colors with the most mana symbols among the deck's spell copies determine the GIH win-rate table. Equal pip counts follow WUBRG order. Sideboard spells may use any active spell color, including a splash. Each spell uses its pair rating when available, then its All Decks rating. Spells with neither are never swapped.
+- The optimizer tries the five lowest-rated main-deck spells against the five highest-rated eligible sideboard spells. It makes the best one-copy swap among those checked if that swap raises Power.
+- A deck imported from Suggest Deck keeps its original scoring inputs for every candidate and the starting deck. This preserves the build's preferred colors for hybrid mana, its main and splash colors, and its pool size. For example, a Soup build can have three main colors. Editing lands and running Auto-Optimize again preserve these inputs.
+- For a manually built deck, or after the user manually moves a spell between the deck and sideboard, the score treats the two colors with the most mana symbols as main and any others as splashes.
 - No simulation chooses the swap. The resulting deck is simulated over 10,000 games for display.
+- Through 4.36 the button exchanged only the lowest-rated spell for the highest-rated one, whatever that did to the deck score. Graded on 166,994 17Lands pools from 17 sets by two linear judges of deck strength fit to game results, that gained 0.46 win rate points on drafters' decks and lost 0.11 on the deck Suggest Deck shows first. The initial score-based search gained 0.64 and 0.09 respectively (`experiments/2026-12-19-auto-optimize`). That experiment predated preservation of imported decks' scoring inputs.
 - Through 4.34 the button simulated up to six kinds of one-card change (Power Up, Curve Lower, 16 or 18 lands, Fix Mana Base, Optimize Mana) over 500 games each and kept the best by a weighted fitness. On 346,299 17Lands decks from 19 sets, always making the Power Up swap raised the deck score by 0.75 win rate points [0.70, 0.79] more than that. A rerun on 345,704 fresh decks repeated it with the guard: +0.75 [0.71, 0.80] over the old button. The guard blocks a swap in 0.84% of decks; on those the plain swap lowered the score by 0.16 on average. A second rerun on 4.34's deck score (with the splash price), 208,567 more fresh decks from 14 sets, gave +0.72 [0.68, 0.77]; the guard blocked 0.95% of swaps, which lowered the score by 0.17 on average. The deck score can't price lands, so the land swaps that were dropped are unjudged; Auto Lands handles the mana base.
 
 ---

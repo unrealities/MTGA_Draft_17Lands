@@ -5,6 +5,8 @@ AI Deck Suggester and Auto-Optimizer. Generates distinct archetype variants.
 
 import copy
 import logging
+from typing import NamedTuple
+
 from src import constants
 from src.card_utils import get_functional_cmc, stack_cards
 from src.utils import normalize_color_string
@@ -27,10 +29,14 @@ from src.advisor.simulator import simulate_deck
 logger = logging.getLogger(__name__)
 GLOBAL_DECK_CACHE = {}
 
-# The safe deck is promoted to the top only when it's competitive; otherwise it
-# is still shown (the user always wants a non-soupy option) but left in place so
-# it doesn't masquerade as the best deck.
-SAFE_DECK_PROMOTE_TO_TOP_GAP = 6.0
+# The best safe (at most two identity colors) deck is always shown and labeled
+# Safe Core, since the user always wants a non-soupy option, but it keeps its
+# place in score order. It used to move to first place within six points of
+# the top deck; on 17Lands pools that cost about a point of game win rate
+# where it fired (experiments/2026-12-17-same-pool).
+
+# Auto-Optimize tries this many deck spells against this many sideboard spells.
+OPTIMIZE_CANDIDATES = 5
 
 
 def deck_identity_colors(data):
@@ -94,6 +100,17 @@ def score_build(deck, colors, pool_size, metrics, splash=(), tier_data=None):
     )
 
 
+class BuildContext(NamedTuple):
+    """Inputs to Power that cannot be recovered from a suggested deck's cards."""
+
+    colors: tuple[str, ...]
+    splash: tuple[str, ...]
+    pool_size: int
+
+    def score(self, deck, metrics):
+        return score_build(deck, self.colors, self.pool_size, metrics, splash=self.splash)
+
+
 def clear_deck_cache():
     GLOBAL_DECK_CACHE.clear()
 
@@ -141,11 +158,20 @@ def _swap_one(deck, sb, out_card, in_card):
     return new_deck, new_sb
 
 
-def optimize_deck(base_deck, base_sb, archetype_key, colors):
-    """Auto-Optimize: swap the deck's lowest-rated spell for the highest-rated
-    sideboard spell in its colors ("Power Up"), if that spell rates strictly
-    higher. Use known GIH win rates, falling back from archetype to All Decks.
-    No simulation chooses the swap; the result is simulated for display.
+def optimize_deck(
+    base_deck,
+    base_sb,
+    archetype_key,
+    colors,
+    metrics,
+    *,
+    build_context: BuildContext | None = None,
+):
+    """Make the best score-improving swap among the candidates, if any.
+
+    Shortlist spells by GIH win rate, falling back from archetype to All Decks.
+    Imported decks keep their original Power scoring context. Simulate only
+    the result for display.
     """
     total_cards = sum(c.get("count", 1) for c in base_deck)
     if total_cards != 40:
@@ -156,34 +182,53 @@ def optimize_deck(base_deck, base_sb, archetype_key, colors):
             f"Error: Deck must be exactly 40 cards to optimize (currently {total_cards}).",
         )
 
-    spells = [c for c in base_deck if "Land" not in c.get("types", [])]
-    sb_spells = [
-        c
-        for c in base_sb
-        if "Land" not in c.get("types", []) and is_castable(c, colors, strict=True)
-    ]
-
     def get_wr(c):
         ratings = c.get("deck_colors", {})
         pair_wr = float(ratings.get(archetype_key, {}).get("gihwr") or 0)
         return pair_wr or float(ratings.get("All Decks", {}).get("gihwr") or 0)
 
-    worst_spell = min((c for c in spells if get_wr(c) > 0), key=get_wr, default=None)
-    best_sb_spell = max(sb_spells, key=get_wr) if sb_spells else None
+    def rated_spells(cards):
+        return [c for c in cards if "Land" not in c.get("types", []) and get_wr(c) > 0]
 
-    if (
-        worst_spell
-        and best_sb_spell
-        and worst_spell["name"] != best_sb_spell["name"]
-        and get_wr(best_sb_spell) > get_wr(worst_spell)
-    ):
-        final_deck, final_sb = _swap_one(base_deck, base_sb, worst_spell, best_sb_spell)
-        note = f"Optimized: Power Up (-{worst_spell['name']}, +{best_sb_spell['name']})"
-    elif worst_spell:
-        final_deck, final_sb = base_deck, base_sb
-        note = "Optimized: no castable sideboard spell rates higher than your weakest"
+    def score(deck):
+        if build_context is not None:
+            # A suggested Soup can have three main colors. Keep the same
+            # scoring rule for the original deck and every candidate swap.
+            return build_context.score(deck, metrics)[0]
+        spells = [c for c in deck if "Land" not in c.get("types", [])]
+        # The two colors with the most pips are the main ones, as for get_wr
+        active = active_deck_colors(mana_color_demand(spells))
+        return calculate_holistic_score(
+            deck, active, pool_size, metrics, splash_colors=active[2:]
+        )[0]
+
+    # Only prices missing spells, which a one-for-one swap can't change
+    pool_size = total_cards + sum(c.get("count", 1) for c in base_sb)
+    weakest = sorted(rated_spells(base_deck), key=get_wr)[:OPTIMIZE_CANDIDATES]
+    strongest = sorted(
+        (c for c in rated_spells(base_sb) if is_castable(c, colors, strict=True)),
+        key=get_wr,
+        reverse=True,
+    )[:OPTIMIZE_CANDIDATES]
+    base_score = score(base_deck) if weakest and strongest else 0.0
+    swaps = []
+    for out_card in weakest:
+        for in_card in strongest:
+            if out_card["name"] == in_card["name"]:
+                continue
+            deck, sb = _swap_one(base_deck, base_sb, out_card, in_card)
+            names = (out_card["name"], in_card["name"])
+            swaps.append((score(deck) - base_score, names, deck, sb))
+
+    final_deck, final_sb = base_deck, base_sb
+    # Equal gains go to the first pair by name
+    best = min(swaps, key=lambda s: (-s[0], s[1]), default=None)
+    if best and best[0] > 1e-9:
+        _, (out_name, in_name), final_deck, final_sb = best
+        note = f"Optimized: Power Up (-{out_name}, +{in_name})"
+    elif weakest:
+        note = "None of the swaps checked improved the deck score."
     else:
-        final_deck, final_sb = base_deck, base_sb
         note = "Optimized: no main-deck spell has a win rate to compare"
 
     final_stats = simulate_deck(final_deck, iterations=10000)
@@ -280,13 +325,12 @@ def suggest_deck(
                 sorted([f"{c['name']}:{c.get('count', 1)}" for c in opt_deck])
             )
 
+            build_context = BuildContext(tuple(colors), tuple(splash), pool_size)
             if deck_sig in simulated_cache:
                 opt_stats, score, breakdown = simulated_cache[deck_sig]
             else:
                 opt_stats = simulate_deck(opt_deck, iterations=10000)
-                score, breakdown = score_build(
-                    opt_deck, colors, pool_size, metrics, splash=splash
-                )
+                score, breakdown = build_context.score(opt_deck, metrics)
                 simulated_cache[deck_sig] = (opt_stats, score, breakdown)
 
             sig = tuple(
@@ -303,6 +347,7 @@ def suggest_deck(
                 "record": estimate_record(score, is_bo3),
                 "deck_cards": opt_deck,
                 "sideboard_cards": opt_sb,
+                "build_context": build_context,
                 "colors": active_colors,
                 "identity_colors": identity_colors,
                 "breakdown": breakdown,
@@ -450,13 +495,6 @@ def suggest_deck(
             ].replace("Consistent", "Safe Core")
             updated_safe = (new_label, actual_best_safe[1])
             final_list[best_safe_idx] = updated_safe
-
-            if best_safe_idx > 0:
-                gap = final_list[0][1]["rating"] - updated_safe[1]["rating"]
-                if gap <= SAFE_DECK_PROMOTE_TO_TOP_GAP:
-                    final_list.insert(0, final_list.pop(best_safe_idx))
-                # Otherwise leave it in its natural position: still shown and
-                # labeled, but not masquerading as a top pick.
 
         for label, data in final_list:
             sorted_decks[label] = data
