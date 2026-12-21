@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageTk
 
 from src import constants
-from src.advisor.deck_builder import active_deck_colors
+from src.advisor.deck_builder import BuildContext, active_deck_colors
 from src.card_logic import (
     copy_deck,
     stack_cards,
@@ -43,6 +43,7 @@ class CustomDeckPanel(ttk.Frame):
 
         self.deck_list: List[Dict] = []
         self.sb_list: List[Dict] = []
+        self.build_context: BuildContext | None = None
         self.known_pool_size = 0
 
         self.image_executor = ThreadPoolExecutor(max_workers=4)
@@ -80,12 +81,18 @@ class CustomDeckPanel(ttk.Frame):
     def sb_table(self) -> ttk.Treeview:
         return self.sb_manager.tree if hasattr(self, "sb_manager") else None
 
-    def import_deck(self, deck_cards: List[Dict], sb_cards: List[Dict]):
+    def import_deck(
+        self,
+        deck_cards: List[Dict],
+        sb_cards: List[Dict],
+        build_context: BuildContext | None = None,
+    ):
         """Receives a deck from the Suggest Deck tab."""
         import copy
 
         self.deck_list = copy.deepcopy(deck_cards)
         self.sb_list = copy.deepcopy(sb_cards)
+        self.build_context = build_context
 
         raw_pool = self.draft.retrieve_taken_cards()
         self.known_pool_size = len(raw_pool) if raw_pool else 0
@@ -105,6 +112,7 @@ class CustomDeckPanel(ttk.Frame):
         if not raw_pool:
             self.deck_list = []
             self.sb_list = []
+            self.build_context = None
             self.known_pool_size = 0
             self._update_tables()
             self._update_basics_toolbar()
@@ -459,17 +467,17 @@ class CustomDeckPanel(ttk.Frame):
         self.sim_executor.submit(self._run_auto_optimize_task)
 
     def _run_auto_optimize_task(self):
-        """Background task: swap the weakest spell for the best castable
-        sideboard spell, then simulate the result."""
+        """Try one-spell swaps, take the best improvement and simulate the result."""
         self.after(
             0,
             lambda: self._show_sim_loading(
-                "Auto-Optimizing: swapping in your best sideboard spell..."
+                "Auto-Optimizing: checking one-card swaps..."
             ),
         )
         try:
             base_deck = list(self.deck_list)
             base_sb = list(self.sb_list)
+            build_context = self.build_context
 
             total_cards = sum(c.get("count", 1) for c in base_deck)
             if total_cards != 40:
@@ -480,7 +488,8 @@ class CustomDeckPanel(ttk.Frame):
             from src.card_logic import optimize_deck
 
             spells = [c for c in base_deck if "Land" not in c.get("types", [])]
-            deck_colors = active_deck_colors(mana_color_demand(spells))
+            preferred = build_context.colors if build_context else ()
+            deck_colors = active_deck_colors(mana_color_demand(spells, preferred))
             archetype_key = (
                 normalize_color_string("".join(deck_colors[:2]))
                 if deck_colors
@@ -488,7 +497,12 @@ class CustomDeckPanel(ttk.Frame):
             )
 
             final_deck, final_sb, final_stats, opt_note = optimize_deck(
-                base_deck, base_sb, archetype_key, deck_colors
+                base_deck,
+                base_sb,
+                archetype_key,
+                deck_colors,
+                self.draft.retrieve_set_metrics(),
+                build_context=build_context,
             )
 
             if final_deck:
@@ -1118,6 +1132,8 @@ class CustomDeckPanel(ttk.Frame):
         if not src_card:
             return
 
+        if "Land" not in src_card.get("types", []):
+            self.build_context = None
         src_card["count"] -= 1
         if src_card["count"] <= 0:
             source_list.remove(src_card)
@@ -1135,6 +1151,7 @@ class CustomDeckPanel(ttk.Frame):
         self._update_basics_toolbar()
 
     def _clear_deck(self):
+        self.build_context = None
         for card in list(self.deck_list):
             if card["name"] in constants.BASIC_LANDS:
                 self.deck_list.remove(card)
