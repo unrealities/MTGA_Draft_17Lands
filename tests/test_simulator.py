@@ -4,6 +4,9 @@ Unit tests for the Numba-optimized Monte Carlo Simulator.
 Verifies bitwise mana logic, mulligan algorithms, and castability metrics.
 """
 
+import itertools
+import random
+
 import pytest
 from src.advisor.simulator import (
     simulate_deck,
@@ -172,11 +175,15 @@ def test_exhausted_fetch_only_pays_generic_if_it_can_tap_for_mana():
 
 def test_overlapping_fetches_reserve_the_only_target_of_a_restricted_search():
     family = make_card("Maestros Theater", types=["Land"], text=FAMILY)
+    # The fetched lands enter tapped, so an untapped land is played last.
+    wastes = make_card("Wastes", types=["Land"], text="{T}: Add {C}.")
     # Both can get the Swamp, but only Wilds can get the Forest.
-    assert _fetch_hand([WILDS, family], [SWAMP, FOREST], "{B}{G}") == (True, True)
+    assert _fetch_hand(
+        [WILDS, family, wastes], [SWAMP, FOREST], "{1}{B}{G}"
+    ) == (True, True)
     # Even with three targets, neither Theater can fetch a Forest.
     assert _fetch_hand(
-        [WILDS, family, family], [SWAMP, FOREST, FOREST], "{1}{B}{G}"
+        [WILDS, family, family, wastes], [SWAMP, FOREST, FOREST], "{2}{B}{G}"
     ) == (True, False)
 
 
@@ -223,6 +230,196 @@ def test_land_drop_cap_keeps_all_drawn_color_choices():
     ]
     # Both Islands can be chosen even though Forests appear first in the hand.
     assert _cast_with_fixed_order(deck, seen=8, turn=2) == (True, True)
+
+
+TAPPED = "This land enters tapped."
+
+
+def _by_hand(lands, spell, turn):
+    """
+    Brute force: can `spell` (pip masks, generic) be cast on `turn`?
+    `lands` is (first turn it can be played, color mask, tapped turns). Tries
+    every order of playing one land a turn and every way of paying.
+    """
+    pips, generic = spell
+    for plays in itertools.product([None, *range(len(lands))], repeat=turn):
+        used = [i for i in plays if i is not None]
+        if len(set(used)) < len(used):
+            continue
+        if any(i is not None and lands[i][0] > t for t, i in enumerate(plays, 1)):
+            continue
+        ready = [
+            lands[i][1]
+            for t, i in enumerate(plays, 1)
+            if i is not None and (t < turn or not lands[i][2] & (1 << t))
+        ]
+        if len(ready) < len(pips) + generic:
+            continue
+        for sources in itertools.permutations(ready, len(pips)):
+            if all(source & pip for source, pip in zip(sources, pips)):
+                return True
+    return False
+
+
+def test_castability_matches_every_order_of_playing_lands():
+    """The kernel agrees with a brute-force search on random hands."""
+    rng = random.Random(1)
+    kinds = [
+        ("", 0),
+        (TAPPED, 0b11110),
+        ("This land enters tapped unless you control two or more other lands.", 0b00110),
+        ("This land enters tapped unless you control two or fewer other lands.", 0b10000),
+    ]
+    filler = make_card("Filler", cmc=9, mana_cost="{9}")
+    seen_results = set()
+    for _ in range(1500):
+        turn = rng.choice([2, 3, 4])
+        seen = 6 + turn
+        hand = [filler] * seen
+        lands = []
+        for spot in rng.sample(range(seen), rng.randint(turn - 1, turn + 2)):
+            colors = rng.sample("WUB", rng.choice([1, 1, 2]))
+            text, tapped = rng.choice(kinds)
+            hand[spot] = make_card(
+                "Land", types=["Land"], colors=colors,
+                text=text + "\n{T}: Add " + " or ".join(f"{{{c}}}" for c in colors) + ".",
+            )
+            mask = sum({"W": W, "U": U, "B": B}[c] for c in colors)
+            # 7 cards on turn 1, then one a turn
+            lands.append((max(1, spot - 5), mask, tapped))
+        empty = [i for i, c in enumerate(hand) if c is filler]
+        pips = [rng.choice("WUB") for _ in range(rng.randint(0, turn))]
+        generic = turn - len(pips)
+        cost = (f"{{{generic}}}" if generic else "") + "".join(f"{{{p}}}" for p in pips)
+        hand[rng.choice(empty)] = make_card("Spell", cmc=turn, mana_cost=cost)
+
+        expected = _by_hand(
+            lands, ([{"W": W, "U": U, "B": B}[p] for p in pips], generic), turn
+        )
+        deck = hand + [filler] * (40 - seen)
+        assert _cast_with_fixed_order(deck, seen, turn) == (True, expected), (hand, turn)
+        seen_results.add((turn, expected))
+    assert len(seen_results) == 6  # castable and not, on every turn
+
+
+# simulate_deck on main before tapped lands were counted (a54ebff)
+UNTAPPED_STATS = {
+    "mulligans": 11.7667, "screw_t3": 9.2667, "screw_t4": 24.5667,
+    "flood_t5": 27.8, "cast_t2": 79.3667, "cast_t3": 66.1667, "cast_t4": 71.5667,
+    "curve_out": 38.6667, "removal_t4": 0.0, "color_screw_t3": 13.0,
+    "avg_hand_size": 6.855,
+}
+
+
+def test_without_tapped_lands_results_are_unchanged():
+    """A deck with ramp, a filter and an untapped fetch keeps its numbers."""
+    deck = [
+        make_card("Swamp", count=8, types=["Land", "Basic"], colors=["B"]),
+        make_card("Forest", count=7, types=["Land", "Basic"], colors=["G"]),
+        make_card("Fetch", types=["Land"],
+                  text=FETCH.replace("battlefield tapped", "battlefield")),
+        make_card("Wastes", types=["Land"], text="{T}: Add {C}."),
+        make_card("Rock", count=2, cmc=2, types=["Artifact"], mana_cost="{2}",
+                  tags=["fixing_ramp"], text="{T}: Add one mana of any color."),
+        make_card("Star", cmc=1, types=["Artifact"], mana_cost="{1}",
+                  text="{1}, {T}, Sacrifice this artifact: Add one mana of any color."),
+        make_card("Bear", count=6, cmc=2, mana_cost="{1}{G}"),
+        make_card("Murder", count=7, cmc=3, mana_cost="{1}{B}{B}"),
+        make_card("Mixed", count=7, cmc=4, mana_cost="{2}{B}{G}"),
+    ]
+    stats = simulate_deck(deck, iterations=3000)
+    assert stats == pytest.approx(UNTAPPED_STATS, abs=1e-4)
+
+
+def test_tapped_land_delays_a_spell_but_is_not_color_screw():
+    swamp = make_card("Swamp", count=17, types=["Land"], colors=["B"])
+    tapped = dict(swamp, name="Tapped Swamp", oracle_text=TAPPED + "\n{T}: Add {B}.")
+    spells = make_card("Spell", count=23, cmc=3, mana_cost="{1}{B}{B}")
+
+    untapped_stats = simulate_deck([swamp, spells], iterations=2000)
+    tapped_stats = simulate_deck([tapped, spells], iterations=2000)
+
+    assert untapped_stats["cast_t3"] > 50
+    assert tapped_stats["cast_t3"] == 0  # the third land is always tapped
+    assert tapped_stats["color_screw_t3"] == untapped_stats["color_screw_t3"] == 0
+    assert tapped_stats["screw_t3"] == untapped_stats["screw_t3"]
+
+
+def test_tapped_lands_hold_back_ramp():
+    """A two-mana rock needs two lands in use on turn 2."""
+    rock = make_card("Rock", cmc=2, types=["Artifact"], mana_cost="{2}",
+                     tags=["fixing_ramp"], text="{T}: Add one mana of any color.")
+    four = make_card("Four", cmc=4, mana_cost="{4}")
+    filler = make_card("Filler", cmc=9, mana_cost="{9}")
+    three = make_card("Three", cmc=3, mana_cost="{3}")
+
+    def cast(second_land_text):
+        first = make_card("Swamp", types=["Land"], colors=["B"])
+        second = dict(first, oracle_text=second_land_text)
+        # Two lands only: turn 3's three mana must include the rock
+        hand = [first, second, rock, three, four, filler, filler, filler, filler]
+        return _cast_with_fixed_order(hand + [filler] * 31, seen=9, turn=3)
+
+    assert cast("") == (True, True)
+    assert cast(TAPPED) == (True, True)  # played on turn 1, ready on turn 2
+    both = make_card("Swamp", types=["Land"], colors=["B"], text=TAPPED)
+    hand = [both, both, rock, three] + [filler] * 5
+    assert _cast_with_fixed_order(hand + [filler] * 31, seen=9, turn=3) == (True, False)
+
+
+def test_land_played_this_turn_can_feed_a_filter():
+    prism = make_card("Star", cmc=1, types=["Artifact"], mana_cost="{1}",
+                      text="{1}, {T}, Sacrifice this artifact: Add one mana of any color.")
+    island = make_card("Island", types=["Land"], colors=["U"])
+    forest = make_card("Forest", types=["Land"], colors=["G"])
+    spell = make_card("Blue Spell", cmc=2, mana_cost="{U}{U}")
+    filler = make_card("Filler", cmc=9, mana_cost="{9}")
+
+    def cast(drawn):
+        hand = [island, prism, spell] + [filler] * 4 + [drawn]
+        return _cast_with_fixed_order(hand + [filler] * 32, seen=8, turn=2)
+
+    assert cast(forest) == (True, True)
+    assert cast(dict(forest, oracle_text=TAPPED)) == (True, False)
+    assert cast(filler) == (True, False)
+
+
+def test_fetched_land_enters_tapped():
+    # Wilds then a Swamp: the basic Wilds finds on turn 1 is ready on turn 2.
+    assert _fetch_hand([WILDS, SWAMP], [SWAMP], "{B}{B}") == (True, True)
+    # Two Wilds: whichever is played on turn 2 brings its land in tapped.
+    assert _fetch_hand([WILDS, WILDS], [SWAMP, SWAMP], "{B}{B}") == (True, False)
+    # A fetch whose land arrives untapped pays the turn it is played.
+    mire = make_card("Bloodstained Mire", types=["Land"], text=MIRE)
+    assert _fetch_hand([WILDS, mire], [SWAMP, SWAMP], "{B}{B}") == (True, True)
+    assert _fetch_hand([WILDS, mire], [SWAMP], "{B}{B}") == (True, False)
+
+
+@pytest.mark.parametrize("text, turns", [
+    ("", 0),
+    ("{T}: Add {R} or {G}.", 0),
+    (TAPPED, 0b11110),
+    ("This land enters the battlefield tapped.", 0b11110),
+    ("This land enters tapped unless a player has 13 or less life.", 0b11110),
+    ("This land enters tapped unless you control a basic land.", 0),
+    ("This land enters tapped unless you control an Island or a Swamp.", 0),
+    ("This land enters tapped unless you control two or more other lands.", 0b00110),
+    ("This land enters tapped unless you control two or fewer other lands.", 0b10000),
+    ("As this land enters, you may pay 2 life. If you don't, it enters tapped.", 0),
+    (FETCH, 0b11110),
+    (FAMILY, 0b11110),
+    (FETCH + " Then if you control four or more lands, untap that land.", 0b01110),
+    (FETCH.replace("battlefield tapped", "battlefield"), 0),
+    (MIRE, 0),
+    (("{T}: Add {C}.\n{1}, {T}, Sacrifice this land: Search your library for a basic "
+      "land card, put it onto the battlefield tapped, then shuffle."), 0),
+])
+def test_turns_on_which_a_land_enters_tapped(text, turns):
+    deck = [
+        make_card("Test Land", types=["Land"], text=text),
+        make_card("Filler", count=39, cmc=6, mana_cost="{6}"),
+    ]
+    assert _parse_deck_to_arrays(deck).enters_tapped[0] == turns
 
 
 def test_simulator_invalid_deck_size():

@@ -114,7 +114,7 @@ Evaluates the user's custom deck by running a **10,000-game Monte Carlo simulati
 - Simulates every card copy for decks of 40 cards or more; larger decks are no longer truncated to 40 (4.33). Decks smaller than 40 are not simulated.
 - Applies pro-level London mulligan heuristics.
 - Calculates probabilities for `cast_t2/t3/t4`, Mana Screw, Mana Flood, and Color Screw.
-- **Land abilities (4.37)** determine the colors available for a spell. Each fetch land needs a distinct eligible target still in the library. A search for a Forest can find a typed dual, while a search for a basic Forest cannot. The simulator chooses fetch targets and colors for each spell independently. It ignores tapped entry, spending restrictions and the effect of a search on later draws. See [Hybrid Mana](hybrid-mana.md).
+- **Land abilities (4.37)** determine the colors available for a spell. Each fetch land needs a distinct eligible target still in the library. A search for a Forest can find a typed dual, while a search for a basic Forest cannot. The simulator chooses fetch targets and colors for each spell independently. A land that enters tapped, or fetches a land that does, pays only from the turn after it is played. The simulator ignores spending restrictions and the effect of a search on later draws. See [Hybrid Mana](hybrid-mana.md).
 - **Mana filters** (Prophetic Prism, Chromatic Star), whose mana abilities cost as much mana as they make, count toward the colors a deck can cast but not toward its mana. Signets, Sol Ring, mana dorks and Treasure makers stay ramp.
 - **Repeatable results:** Every deck uses the same fixed random seed, and cards are put in a canonical order first, so a deck always gets the same results and card order or names don't change them.
 
