@@ -1,0 +1,114 @@
+"""Tests for src/deck.py: one main deck plus its sideboard."""
+
+from src.deck import Deck
+
+
+def counts(cards):
+    return {c["name"]: c["count"] for c in cards}
+
+
+def spell(name, count=1, cost="{1}{G}"):
+    return {"name": name, "count": count, "types": ["Creature"], "colors": ["G"],
+            "mana_cost": cost, "cmc": 2}
+
+
+def land(name, count=1, win_rate=0.0):
+    return {"name": name, "count": count, "types": ["Land"],
+            "deck_colors": {"All Decks": {"gihwr": win_rate}}}
+
+
+def test_from_pool_splits_every_copy_between_main_and_sideboard():
+    # The pool lists Bear both stacked and as a separate entry.
+    pool = [spell("Bear", 2), spell("Bear"), spell("Elf")]
+
+    deck = Deck.from_pool(pool, {"Bear": 1})
+
+    assert counts(deck.main) == {"Bear": 1}
+    assert counts(deck.sideboard) == {"Bear": 2, "Elf": 1}
+
+
+def test_from_pool_leaves_out_cards_the_pool_lacks():
+    deck = Deck.from_pool([spell("Bear")], {"Bear": 3, "Gone": 1})
+
+    assert counts(deck.main) == {"Bear": 1}
+    assert counts(deck.sideboard) == {}
+
+
+def test_drafted_basics_never_reach_the_sideboard():
+    forest = {"name": "Forest", "types": ["Land", "Basic"], "count": 2}
+
+    deck = Deck.from_pool([spell("Bear"), forest], {"Forest": 17})
+
+    assert counts(deck.main) == {"Forest": 17}
+    assert counts(deck.sideboard) == {"Bear": 1}
+
+
+def test_moving_copies_to_the_main_deck_takes_them_from_the_sideboard():
+    deck = Deck.from_pool([spell("Bear", 3)], {"Bear": 1})
+
+    moved = deck.move_to_main("Bear")
+
+    assert counts(moved.main) == {"Bear": 2}
+    assert counts(moved.sideboard) == {"Bear": 1}
+    # The deck a background thread may still be reading is unchanged.
+    assert counts(deck.main) == {"Bear": 1}
+    assert counts(deck.sideboard) == {"Bear": 2}
+
+
+def test_moving_the_last_copy_removes_the_entry():
+    deck = Deck.from_pool([spell("Bear", 2)], {"Bear": 2})
+
+    moved = deck.move_to_sideboard("Bear", 2)
+
+    assert counts(moved.main) == {}
+    assert counts(moved.sideboard) == {"Bear": 2}
+
+
+def test_moving_more_copies_than_there_are_changes_nothing():
+    deck = Deck.from_pool([spell("Bear", 2)], {"Bear": 1})
+
+    assert deck.move_to_main("Bear", 2) is deck
+    assert deck.move_to_sideboard("Bear", 2) is deck
+    assert deck.move_to_main("Not in the pool") is deck
+
+
+def test_basics_are_free_to_add_and_vanish_when_removed():
+    deck = Deck().move_to_main("Forest", 9).move_to_main("Snow-Covered Island")
+
+    assert counts(deck.main) == {"Forest": 9, "Snow-Covered Island": 1}
+    assert [c["colors"] for c in deck.main] == [["G"], ["U"]]
+
+    fewer = deck.move_to_sideboard("Forest", 2)
+
+    assert counts(fewer.main) == {"Forest": 7, "Snow-Covered Island": 1}
+    assert fewer.sideboard == ()
+
+
+def test_auto_lands_replaces_basics_and_fills_to_forty():
+    pool = [spell("Green", 12), spell("Blue", 11, "{1}{U}"), land("Dual", 3)]
+    deck = Deck.from_pool(pool, {"Green": 12, "Blue": 11, "Dual": 3, "Swamp": 5})
+
+    filled = deck.auto_lands()
+    main = counts(filled.main)
+
+    assert sum(main.values()) == 40
+    assert main["Dual"] == 3
+    assert "Swamp" not in main
+    assert main["Forest"] + main["Island"] == 14
+    assert min(main["Forest"], main["Island"]) >= 5
+
+
+def test_auto_lands_moves_the_worst_extra_nonbasics_to_the_sideboard():
+    pool = [spell("Bear", 38), land("Dual A", 2, 58.0), land("Dual B", 3, 50.0)]
+    deck = Deck.from_pool(pool, {"Bear": 38, "Dual B": 2, "Dual A": 2})
+
+    filled = deck.auto_lands()
+
+    assert counts(filled.main) == {"Bear": 38, "Dual A": 2}
+    assert counts(filled.sideboard) == {"Dual B": 3}
+
+
+def test_auto_lands_without_spells_changes_nothing():
+    deck = Deck().move_to_main("Forest", 17)
+
+    assert deck.auto_lands() is deck

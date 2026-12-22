@@ -86,6 +86,62 @@ def test_sealed_session_variant_management():
     assert len(sb) == 0
 
 
+def test_moves_accept_the_front_name_of_a_double_faced_card():
+    session = SealedSession("double_faced")
+    session.load_pool([{"name": "Front // Back", "count": 2}])
+
+    assert session.move_to_main("Front", 2) is True
+    assert session.variants["Build 1"].main_deck_counts == {"Front // Back": 2}
+
+    session.move_to_sideboard("Front")
+    assert session.variants["Build 1"].main_deck_counts == {"Front // Back": 1}
+
+
+def test_drafted_basics_are_not_listed_in_the_sideboard():
+    session = SealedSession("basics")
+    session.load_pool([{"name": "Bear"}, {"name": "Forest", "count": 3}])
+
+    _, sideboard = session.get_active_deck_lists()
+
+    assert [c["name"] for c in sideboard] == ["Bear"]
+
+
+def test_auto_lands_moves_nonbasics_that_do_not_fit_to_the_sideboard():
+    session = SealedSession("auto_lands")
+    session.load_pool(
+        [
+            {"name": "Bear", "count": 38, "types": ["Creature"], "colors": ["G"],
+             "mana_cost": "{1}{G}", "cmc": 2},
+            {"name": "Dual", "count": 4, "types": ["Land"]},
+        ]
+    )
+    session.move_to_main("Bear", 38)
+    session.move_to_main("Dual", 4)
+
+    session.apply_auto_lands()
+
+    main, sideboard = session.get_active_deck_lists()
+    assert {c["name"]: c["count"] for c in main} == {"Bear": 38, "Dual": 2}
+    assert {c["name"]: c["count"] for c in sideboard} == {"Dual": 2}
+
+
+def test_auto_lands_counts_stacked_spell_copies():
+    session = SealedSession("auto_lands")
+    session.load_pool(
+        [
+            {"name": f"Spell {i}", "count": 2 if i < 3 else 1, "types": ["Creature"],
+             "colors": ["G"], "mana_cost": "{1}{G}", "cmc": 2}
+            for i in range(20)
+        ]
+    )
+    for card in session.master_pool:
+        session.move_to_main(card["name"], card["count"])
+
+    session.apply_auto_lands()
+
+    assert session.variants["Build 1"].main_deck_counts["Forest"] == 17
+
+
 def test_generate_sealed_shells(monkeypatch):
     """Verify AI generates shells based on the pool."""
     # We must mock metrics and holistic scoring since it relies on dataset

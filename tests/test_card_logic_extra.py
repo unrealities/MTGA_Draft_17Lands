@@ -90,3 +90,22 @@ def test_get_deck_metrics_creatures_and_spells():
     assert metrics.distribution_creatures[2] == 2
     assert metrics.distribution_noncreatures[1] == 1
     assert metrics.distribution_noncreatures[7] == 1  # 10 cmc clamped to bucket 7
+
+
+def test_get_deck_metrics_counts_stacked_copies():
+    from src.card_logic import get_deck_metrics
+
+    metrics = get_deck_metrics(
+        [
+            {"name": "Bear", "types": ["Creature"], "cmc": 2, "count": 3},
+            {"name": "Big Spell", "types": ["Sorcery"], "cmc": 6, "count": 1},
+            {"name": "Forest", "types": ["Land", "Basic"], "count": 17},
+        ]
+    )
+
+    assert metrics.total_cards == 21
+    assert metrics.total_non_land_cards == 4
+    assert metrics.creature_count == 3
+    assert metrics.noncreature_count == 1
+    assert metrics.distribution_all == [0, 0, 3, 0, 0, 0, 1, 0]
+    assert metrics.cmc_average == 3.0
