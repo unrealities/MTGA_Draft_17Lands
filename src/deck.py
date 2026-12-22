@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Dict, Iterable, Mapping, Tuple
 
 from src import constants
 from src.advisor.mana_base import calculate_dynamic_mana_base, get_strict_colors
+from src.mana_cost import mana_color_demand
 
 if TYPE_CHECKING:
     # Importing these at runtime would close a cycle through deck_scorer.
@@ -86,13 +87,6 @@ def _move(
         if c is not card or c["count"] > count
     )
     return left, target if is_basic_land(name) else _add(target, card, count)
-
-
-def _color_pips(spells: Iterable[Dict]) -> Dict[str, int]:
-    return {
-        color: sum(c.get("mana_cost", "").count(color) * c["count"] for c in spells)
-        for color in constants.CARD_COLORS
-    }
 
 
 @dataclass(frozen=True)
@@ -221,7 +215,9 @@ class Deck:
                         creature_types[name] += card["count"]
         return DeckStats(
             metrics=get_deck_metrics(self.main),
-            color_pips=_color_pips(self.spells),
+            color_pips=mana_color_demand(
+                self.spells, self.build_context.colors if self.build_context else ()
+            ),
             tags=dict(tags),
             creature_types=dict(creature_types),
         )

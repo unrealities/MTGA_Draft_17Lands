@@ -189,3 +189,20 @@ def test_stats_count_every_copy():
     assert stats.color_pips == {"W": 0, "U": 0, "B": 0, "R": 4, "G": 3}
     assert stats.tags == {"fixing_ramp": 3, "removal": 2}
     assert stats.creature_types == {"Elf": 3, "Druid": 3}
+
+
+def test_color_pips_pay_hybrid_mana_with_a_color_the_deck_plays():
+    hybrid = spell("Hybrid", 2, "{G/U}{G/U}")
+    green = spell("Green", 1, "{G}")
+
+    assert Deck.from_lists([hybrid, green]).stats().color_pips == {
+        "W": 0, "U": 0, "B": 0, "R": 0, "G": 5,
+    }
+
+
+def test_color_pips_prefer_the_colors_an_imported_build_was_scored_in():
+    context = BuildContext(("U", "R"), (), 42)
+    deck = Deck.from_lists([spell("Hybrid", 2, "{G/U}")], [], context)
+
+    assert deck.stats().color_pips["U"] == 2
+    assert deck.stats().color_pips["G"] == 0

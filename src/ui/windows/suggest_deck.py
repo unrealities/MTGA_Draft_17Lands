@@ -1117,7 +1117,9 @@ class SuggestDeckPanel(ttk.Frame):
         if not self.current_deck_list:
             return
 
-        stats = Deck.from_lists(self.current_deck_list).stats()
+        stats = Deck.from_lists(
+            self.current_deck_list, build_context=self.current_build_context
+        ).stats()
         metrics, pips, tags = stats.metrics, stats.color_pips, stats.tags
         creatures = metrics.creature_count
         spells = metrics.noncreature_count
