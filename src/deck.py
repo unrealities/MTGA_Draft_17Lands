@@ -10,14 +10,36 @@ Arena supplies basic lands for free. They can always be added to the main deck,
 disappear when removed and are never listed in the sideboard.
 """
 
-from dataclasses import dataclass
-from typing import Dict, Iterable, Mapping, Tuple
+from collections import Counter
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Dict, Iterable, Mapping, Tuple
 
 from src import constants
 from src.advisor.mana_base import calculate_dynamic_mana_base, get_strict_colors
 
+if TYPE_CHECKING:
+    # Importing these at runtime would close a cycle through deck_scorer.
+    from src.advisor.deck_builder import BuildContext
+    from src.card_logic import DeckMetrics
+
 DECK_SIZE = 40
 _BASIC_COLORS = {"Plains": "W", "Island": "U", "Swamp": "B", "Mountain": "R", "Forest": "G"}
+_NOT_CREATURE_TYPES = {
+    "Creature",
+    "Instant",
+    "Sorcery",
+    "Enchantment",
+    "Artifact",
+    "Planeswalker",
+    "Land",
+    "Legendary",
+    "Basic",
+    "Snow",
+    "World",
+    "Tribal",
+    "Kindred",
+    "Ongoing",
+}
 
 
 def is_basic_land(name: str) -> bool:
@@ -66,10 +88,47 @@ def _move(
     return left, target if is_basic_land(name) else _add(target, card, count)
 
 
+def _color_pips(spells: Iterable[Dict]) -> Dict[str, int]:
+    return {
+        color: sum(c.get("mana_cost", "").count(color) * c["count"] for c in spells)
+        for color in constants.CARD_COLORS
+    }
+
+
+@dataclass(frozen=True)
+class DeckStats:
+    """What a main deck is made of. Every number counts copies."""
+
+    metrics: "DeckMetrics"
+    color_pips: Dict[str, int]
+    tags: Dict[str, int]
+    creature_types: Dict[str, int]
+
+
 @dataclass(frozen=True)
 class Deck:
+    """build_context holds the scoring inputs of a deck imported from Suggest
+    Deck. It stays with the deck until a spell is moved by hand."""
+
     main: Tuple[Dict, ...] = ()
     sideboard: Tuple[Dict, ...] = ()
+    build_context: "BuildContext | None" = None
+
+    @classmethod
+    def from_lists(
+        cls,
+        main: Iterable[Dict],
+        sideboard: Iterable[Dict] = (),
+        build_context: "BuildContext | None" = None,
+    ) -> "Deck":
+        """A deck of these cards. Entries may be stacked or one per copy."""
+        sides = [(), ()]
+        for card in main:
+            sides[0] = _add(sides[0], card, card.get("count", 1))
+        for card in sideboard:
+            if not is_basic_land(card["name"]):
+                sides[1] = _add(sides[1], card, card.get("count", 1))
+        return cls(sides[0], sides[1], build_context)
 
     @classmethod
     def from_pool(cls, pool: Iterable[Dict], main_counts: Mapping[str, int]) -> "Deck":
@@ -96,25 +155,82 @@ class Deck:
         ]
         return cls(tuple(main), tuple(sideboard))
 
+    @property
+    def size(self) -> int:
+        """Cards in the main deck."""
+        return _copies(self.main)
+
+    @property
+    def spells(self) -> Tuple[Dict, ...]:
+        """The main deck's nonland cards."""
+        return tuple(c for c in self.main if "Land" not in c.get("types", []))
+
+    def _with_sides(self, main, sideboard) -> "Deck":
+        """This deck with new sides. Changed spells drop the scoring inputs."""
+        deck = replace(self, main=main, sideboard=sideboard)
+        return deck if deck.spells == self.spells else replace(deck, build_context=None)
+
     def move_to_main(self, name: str, count: int = 1) -> "Deck":
         """This deck with count copies moved to the main deck, or this same deck
         if the sideboard has fewer."""
         if is_basic_land(name) and count > 0:
-            return Deck(_add(self.main, _basic_land(name), count), self.sideboard)
+            return self._with_sides(
+                _add(self.main, _basic_land(name), count), self.sideboard
+            )
         moved = _move(self.sideboard, self.main, name, count)
-        return Deck(moved[1], moved[0]) if moved else self
+        return self._with_sides(moved[1], moved[0]) if moved else self
 
     def move_to_sideboard(self, name: str, count: int = 1) -> "Deck":
         """This deck with count copies moved out of the main deck, or this same
         deck if the main deck has fewer."""
         moved = _move(self.main, self.sideboard, name, count)
-        return Deck(*moved) if moved else self
+        return self._with_sides(*moved) if moved else self
+
+    def clear(self) -> "Deck":
+        """This deck with the whole main deck moved to the sideboard."""
+        deck = self
+        for card in self.main:
+            deck = deck.move_to_sideboard(card["name"], card["count"])
+        return replace(deck, build_context=None)
+
+    def add_picks(self, pool: Iterable[Dict]) -> "Deck":
+        """This deck with the pool's copies it doesn't have yet in the sideboard,
+        or this same deck if it has them all."""
+        have = Counter()
+        for card in self.main + self.sideboard:
+            have[card["name"]] += card["count"]
+        sideboard = self.sideboard
+        for card in Deck.from_lists((), pool).sideboard:
+            new = card["count"] - have[card["name"]]
+            if new > 0:
+                sideboard = _add(sideboard, card, new)
+        return self if sideboard is self.sideboard else replace(self, sideboard=sideboard)
+
+    def stats(self) -> DeckStats:
+        from src.card_logic import get_deck_metrics
+
+        tags, creature_types = Counter(), Counter()
+        for card in self.spells:
+            for tag in card.get("tags", []):
+                tags[tag] += card["count"]
+        for card in self.main:
+            types = card.get("types", [])
+            if "Creature" in types:
+                for name in types:
+                    if name not in _NOT_CREATURE_TYPES:
+                        creature_types[name] += card["count"]
+        return DeckStats(
+            metrics=get_deck_metrics(self.main),
+            color_pips=_color_pips(self.spells),
+            tags=dict(tags),
+            creature_types=dict(creature_types),
+        )
 
     def auto_lands(self) -> "Deck":
         """This deck filled to 40 cards: nonbasics that fit, best win rate first,
         then the basics the mana base rule picks. Nonbasics that don't fit go to
         the sideboard. A deck without spells is returned as it is."""
-        spells = [c for c in self.main if "Land" not in c.get("types", [])]
+        spells = list(self.spells)
         if not spells:
             return self
 

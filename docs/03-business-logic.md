@@ -97,6 +97,8 @@ The score also asks how much each card would add to the deck the pool can make.
 
 ## 10. Interactive Deck Building & AI Optimization
 
+Custom Deck, Suggest Deck and Sealed Studio share `src/deck.py`. A `Deck` is one main deck plus its sideboard, and every edit returns a new one. Basic lands are free: they can always be added, disappear when removed, and are never listed in a sideboard or its export, even if they were drafted. If the deck is edited while Custom Deck simulates or optimizes it, the result is discarded and the panel asks to run it again.
+
 ### A. Frank Karsten Mana Base Engine ("Auto-Lands")
 
 Users can click a single button to perfectly balance their lands using Pro-Tour heuristics:
@@ -104,7 +106,7 @@ Users can click a single button to perfectly balance their lands using Pro-Tour 
 - **Pip Volume Calculation:** Counts the exact number of specific colored mana symbols.
 - **Universal Fixer Detection:** Explicitly identifies Treasure-makers, Fetchlands, and "Any Color" dorks.
 - **Hybrid Mana Resolution:** Pays hybrid mana (e.g., `{W/U}`) with a color the deck already plays; `{2/U}` and `{U/P}` never force a color. Castability, splash checks, mana allocation and deck labels share these rules; see [hybrid-mana.md](hybrid-mana.md).
-- **Allocation (4.33):** Auto Lands uses the pip-based mana allocation rule directly, without simulating land permutations. It fills `max(0, 40 − spell copies)` land slots, retains nonbasics that fit, moves trimmed nonbasic copies to the sideboard, and replaces the basics. Sealed Studio follows the same rule through `Deck.auto_lands` in `src/deck.py`.
+- **Allocation (4.33):** Auto Lands uses the pip-based mana allocation rule directly, without simulating land permutations. It fills `max(0, 40 − spell copies)` land slots, retains nonbasics that fit, moves trimmed nonbasic copies to the sideboard, and replaces the basics. Custom Deck and Sealed Studio share the rule: `Deck.auto_lands` in `src/deck.py`. Custom Deck applies the lands at once and simulates the result in the background.
 - **Splash Starvation Protection:** Strictly caps basic land allocations for splash colors to prevent main-color starvation.
 
 ### B. Monte Carlo Simulation
@@ -172,7 +174,7 @@ Added in v4.15, the application includes a dedicated workspace for Sealed deckbu
   2. **Greedy Splash:** Automatically forces the best off-color Bomb into the deck, adding the pool's useful fixing lands. Its score uses the same splash adjustment as draft suggestions.
   3. **Aggro/Tempo:** Filters the secondary best color pair through a strict CMC penalty to build a low-to-the-ground deck.
 - **Visual Deckbuilder:** A 1-to-1 recreation of the MTGA client's column-based (CMC sorted) drag-and-drop workspace, complete with real-time image caching via the `ThreadPoolExecutor`.
-- **Deck edits:** The active build is edited as a `Deck` (`src/deck.py`), one main deck plus its sideboard. Moving a card takes copies from the other side, so a build never uses more copies than the pool has. Basic lands are free: they can always be added, disappear when removed, and are never listed in the sideboard or its export, even if they were in the pool. The deck stats count every copy.
+- **Deck edits:** The active build is edited as a `Deck` (`src/deck.py`), one main deck plus its sideboard. Moving a card takes copies from the other side, so a build never uses more copies than the pool has. The deck stats count every copy.
 
 
 ## 13. Evidence and Historical Rating Models

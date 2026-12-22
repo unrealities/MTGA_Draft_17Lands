@@ -1,5 +1,6 @@
 """Tests for src/deck.py: one main deck plus its sideboard."""
 
+from src.advisor.deck_builder import BuildContext
 from src.deck import Deck
 
 
@@ -112,3 +113,79 @@ def test_auto_lands_without_spells_changes_nothing():
     deck = Deck().move_to_main("Forest", 17)
 
     assert deck.auto_lands() is deck
+
+
+def test_from_lists_counts_stacked_and_single_entries():
+    forest = {"name": "Forest", "types": ["Land", "Basic"]}
+
+    deck = Deck.from_lists(
+        [spell("Bear", 2), {"name": "Bear", "types": ["Creature"]}, forest],
+        [spell("Elf"), forest],
+    )
+
+    assert counts(deck.main) == {"Bear": 3, "Forest": 1}
+    assert counts(deck.sideboard) == {"Elf": 1}
+    assert deck.size == 4
+    assert [c["name"] for c in deck.spells] == ["Bear"]
+
+
+def test_new_picks_go_to_the_sideboard():
+    deck = Deck.from_lists([spell("Bear")])
+    pool = [spell("Bear"), spell("Bear"), spell("Elf"), {"name": "Forest"}]
+
+    grown = deck.add_picks(pool)
+
+    assert counts(grown.main) == {"Bear": 1}
+    assert counts(grown.sideboard) == {"Bear": 1, "Elf": 1}
+    assert grown.add_picks(pool) is grown
+
+
+def test_clear_moves_everything_but_basics_to_the_sideboard():
+    deck = Deck.from_lists([spell("Bear", 2), land("Dual")], [spell("Bear")])
+    deck = deck.move_to_main("Forest", 16).clear()
+
+    assert deck.main == ()
+    assert counts(deck.sideboard) == {"Bear": 3, "Dual": 1}
+
+
+def test_scoring_inputs_survive_land_edits_and_new_picks():
+    context = BuildContext(("G", "U", "R"), (), 42)
+    pool = [spell("Bear", 23), land("Dual", 2), spell("Elf")]
+    deck = Deck.from_lists([spell("Bear", 23), land("Dual")], [land("Dual")], context)
+
+    assert deck.move_to_main("Forest").build_context == context
+    assert deck.move_to_main("Dual").build_context == context
+    assert deck.move_to_sideboard("Dual").build_context == context
+    assert deck.auto_lands().build_context == context
+    assert deck.add_picks(pool).build_context == context
+
+
+def test_scoring_inputs_are_dropped_when_spells_change():
+    context = BuildContext(("G",), (), 42)
+    deck = Deck.from_lists([spell("Bear")], [spell("Elf")], context)
+
+    assert deck.move_to_main("Elf").build_context is None
+    assert deck.move_to_sideboard("Bear").build_context is None
+    assert deck.clear().build_context is None
+
+
+def test_stats_count_every_copy():
+    deck = Deck.from_lists(
+        [
+            {"name": "Elf", "count": 3, "types": ["Creature", "Elf", "Druid"], "cmc": 1,
+             "mana_cost": "{G}", "tags": ["fixing_ramp"]},
+            {"name": "Bolt", "count": 2, "types": ["Instant"], "cmc": 3,
+             "mana_cost": "{1}{R}{R}", "tags": ["removal"]},
+            {"name": "Forest", "count": 10, "types": ["Land", "Basic"]},
+        ]
+    )
+
+    stats = deck.stats()
+
+    assert stats.metrics.total_cards == 15
+    assert stats.metrics.creature_count == 3
+    assert stats.metrics.noncreature_count == 2
+    assert stats.metrics.cmc_average == 1.8
+    assert stats.color_pips == {"W": 0, "U": 0, "B": 0, "R": 4, "G": 3}
+    assert stats.tags == {"fixing_ramp": 3, "removal": 2}
+    assert stats.creature_types == {"Elf": 3, "Druid": 3}

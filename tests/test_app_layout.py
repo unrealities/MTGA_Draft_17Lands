@@ -61,13 +61,13 @@ class TestAppLayoutManager:
         with patch.object(custom, "after"), patch(
             "src.card_logic.optimize_deck", return_value=(deck, [], {}, "")
         ) as optimize:
-            custom._run_auto_optimize_task()
+            custom._run_auto_optimize_task(custom.deck)
 
         # The imported build pays the hybrid with green even without solid green pips.
         assert optimize.call_args.args[2:4] == ("RG", ["G", "R", "B"])
         assert optimize.call_args.kwargs["build_context"] == context
         custom._clear_deck()
-        assert custom.build_context is None
+        assert custom.deck.build_context is None
 
     def test_toggle_tabs_visibility(self, mock_app):
         """Verify that clicking 'Hide Tabs' collapses the lower pane correctly."""
