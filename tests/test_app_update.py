@@ -8,6 +8,25 @@ from src.constants import OLD_APPLICATION_VERSION
 from src.constants import BASE_DIR
 
 
+def _assets(code):
+    """The files of a release, in the order GitHub lists them."""
+    return [
+        {"name": name, "browser_download_url": f"https://mock.url/{name}"}
+        for name in (
+            f"MTGA_Draft_Tool_Linux_{code}.tar.gz",
+            f"MTGA_Draft_Tool_macOS_{code}.zip",
+            f"MTGA_Draft_Tool_V{code}.exe",
+        )
+    ]
+
+
+def _retrieve(release):
+    with patch("src.app_update.urllib.request.urlopen") as urlopen:
+        response = urlopen.return_value.__enter__.return_value
+        response.read.return_value = json.dumps(release).encode("utf-8")
+        return AppUpdate().retrieve_file_version()
+
+
 @pytest.fixture
 def app_update():
     return AppUpdate()
@@ -38,12 +57,7 @@ def test_retrieve_file_version_latest_success(
     mock_response.read.return_value = json.dumps(
         {
             "tag_name": "v4.07",
-            "assets": [
-                {
-                    "browser_download_url": "https://mock.url/file.exe",
-                    "name": "MTGA_Draft_Tool.exe",
-                }
-            ],
+            "assets": _assets("0407"),
         }
     ).encode("utf-8")
     mock_response.__enter__.return_value = mock_response
@@ -89,6 +103,59 @@ def test_retrieve_file_version_failure(
     version, file_location = app_update.retrieve_file_version(invalid_search_location)
     assert version == ""
     assert file_location == ""
+
+
+@pytest.mark.parametrize(
+    "tag, expected",
+    [
+        ("MTGA_Draft_Tool_V0438", "4.38"),
+        ("MTGA_Draft_Tool_V0440", "4.4"),
+        ("MTGA_Draft_Tool_V0500", "5.0"),
+        ("v4.07", "4.07"),
+        ("nightly", ""),
+    ],
+)
+def test_version_comes_from_the_release_tag(tag, expected):
+    # The files carry another number, which must not be used
+    assert _retrieve({"tag_name": tag, "assets": _assets("0101")})[0] == expected
+
+
+def test_release_after_4_39_counts_as_newer():
+    """V0440 is written "4.4", which only compares correctly as a decimal."""
+    version, _ = _retrieve(
+        {"tag_name": "MTGA_Draft_Tool_V0440", "assets": _assets("0440")}
+    )
+    assert float(version) > float("4.39")
+
+
+@pytest.mark.parametrize(
+    "platform, expected",
+    [
+        ("win32", "MTGA_Draft_Tool_V0438.exe"),
+        ("darwin", "MTGA_Draft_Tool_macOS_0438.zip"),
+        ("linux", "MTGA_Draft_Tool_Linux_0438.tar.gz"),
+    ],
+)
+@pytest.mark.parametrize("reverse", [False, True])
+def test_download_matches_the_system(platform, expected, reverse):
+    assets = _assets("0438")
+    if reverse:
+        assets.reverse()
+    with patch("src.app_update.sys.platform", platform):
+        _, url = _retrieve({"tag_name": "MTGA_Draft_Tool_V0438", "assets": assets})
+    assert url == f"https://mock.url/{expected}"
+
+
+def test_no_download_for_this_system_still_reports_the_version():
+    with patch("src.app_update.sys.platform", "linux"):
+        result = _retrieve(
+            {"tag_name": "MTGA_Draft_Tool_V0438", "assets": _assets("0438")[1:]}
+        )
+    assert result == ("4.38", "")
+
+
+def test_release_without_files_is_not_reported():
+    assert _retrieve({"tag_name": "MTGA_Draft_Tool_V0438", "assets": []}) == ("", "")
 
 
 # =====================================================================

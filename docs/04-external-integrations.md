@@ -112,6 +112,11 @@ To ensure the app works seamlessly on Day 1 of a new set release without waiting
   2. Compare with internal constant `APPLICATION_VERSION`.
   3. If `Remote > Local`: Prompt user to open the release URL.
 
+Versions count in hundredths and are compared as decimals: the release after 4.39
+is `V0440`, written `4.4`. The check also picks the file built for the user's
+system from the release, whatever order GitHub lists the files in. The prompt does
+not use that file yet.
+
 The prompt runs on the UI thread, appears at most once per version per session,
 and opens the fixed official release page only when accepted.
 

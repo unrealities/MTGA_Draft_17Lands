@@ -2,6 +2,7 @@ import json
 import urllib.request
 import ssl
 import re
+import sys
 import certifi
 from typing import Tuple
 from src.logger import create_logger
@@ -40,25 +41,36 @@ class AppUpdate:
 
     def __process_file_version(self, release: dict) -> None:
         try:
-            # 1. Grab the download URL immediately so it's never skipped
-            self.file_location = release["assets"][0]["browser_download_url"]
-
-            # 2. Try the modern Semantic Tag approach first (v4.05, v3.2, etc.)
-            tag_name = release.get("tag_name", "")
-            match = re.search(r"(\d+\.\d+)", tag_name)
-
-            if match:
-                self.version = match.group(1)
-            else:
-                # 3. Fallback to legacy filename parsing (MTGA_Draft_Tool_V0320.zip -> 0320)
-                filename = release["assets"][0]["name"]
-                nums = re.findall(r"\d+", filename)
-                if nums:
-                    version_code = nums[0]
-                    if len(version_code) >= 3:
-                        self.version = str(float(version_code) / 100.0)
-                    else:
-                        self.version = version_code
-
+            assets = release["assets"]
+            if not assets:
+                return
+            self.version = self.__parse_version(release["tag_name"])
+            self.file_location = self.__find_download(assets)
         except Exception as error:
             logger.error(f"Version parsing error: {error}")
+
+    @staticmethod
+    def __parse_version(tag_name: str) -> str:
+        """Read "4.38" from a release tag such as MTGA_Draft_Tool_V0438 or v4.38."""
+        # The digits are the version in hundredths, so V0440 is "4.4", the same
+        # text bump_version.py writes to APPLICATION_VERSION.
+        match = re.search(r"V(\d{3,})", tag_name, re.IGNORECASE)
+        if match:
+            return str(int(match.group(1)) / 100)
+        match = re.search(r"\d+\.\d+", tag_name)
+        if match:
+            return match.group()
+        raise ValueError(f"No version in release tag {tag_name!r}")
+
+    @staticmethod
+    def __find_download(assets: list) -> str:
+        """Return the URL of the file built for this system, or "" without one."""
+        for asset in assets:
+            name = asset["name"].lower()
+            if (
+                (sys.platform == "win32" and name.endswith(".exe"))
+                or (sys.platform == "darwin" and "macos" in name)
+                or (sys.platform.startswith("linux") and "linux" in name)
+            ):
+                return asset["browser_download_url"]
+        return ""
