@@ -40,20 +40,29 @@ def test_payable_hybrid_gets_same_lane_treatment(metrics, cost, colors, plain_co
     assert recs["Hybrid"].contextual_score == recs["Plain"].contextual_score
 
 
-@pytest.mark.parametrize("cost,fixing,expected", [
-    ("{2}{U/R}", {"R": 1}, 0.45),
-    ("{2}{R/U}", {"U": 1}, 0.45),
-    ("{2}{U/R}", {}, 0.05),
-    ("{G/U}{B}", {"U": 1}, 0.05),  # on-lane hybrid cannot excuse a black pip
-    ("{U}{R}", {"R": 1}, 0.01),    # genuine gold still requires both colors
+@pytest.mark.parametrize("cost,off_color_pips", [
+    ("{2}{G/U}", 0),       # payable hybrid is on-lane
+    ("{2}{U/R}", 1),
+    ("{G/U}{B}", 1),       # an on-lane hybrid cannot excuse a black pip
+    ("", 1),               # no printed cost: the pip count is unknown, so one
+    ("{U}{R}", 2),         # genuine gold requires both colors
+    ("{U/R}{U/R}", 2),
 ])
-def test_splash_requires_a_payable_route_for_each_symbol(metrics, cost, fixing, expected):
+@pytest.mark.parametrize("fixing_count", [0, 1, 2, 3])
+def test_off_color_pips_are_counted_per_symbol(metrics, cost, off_color_pips, fixing_count):
     advisor = DraftAdvisor(metrics, [])
     advisor.main_colors = ["W", "G"]
-    advisor.fixing_map = fixing
-    advisor.pool_metrics["fixing_count"] = sum(fixing.values())
-    card = spell("Splash", cost, list({p for p in cost if p in "WUBRG"}))
-    assert advisor._calculate_castability_v5(card, 2, 1, 2.0)[0] == expected
+    advisor.pool_metrics["fixing_count"] = fixing_count
+    colors = list({p for p in cost if p in "WUBRG"}) or ["U", "R"]
+    card = spell("Splash", cost, colors)
+    if not off_color_pips:
+        expected = (1.0, "")
+    elif off_color_pips >= 2 and fixing_count < 2:
+        expected = (0.01, DraftAdvisor.DOUBLE_PIP_REASON)
+    else:
+        expected = (DraftAdvisor.OFF_COLOR_MULTIPLIER, "Off-Color")
+    for pack in (2, 3):
+        assert advisor._calculate_castability_v5(card, pack) == expected
 
 
 def test_two_brid_does_not_force_an_off_color_basic():
@@ -133,15 +142,6 @@ def test_optional_symbols_still_ask_for_sources_of_a_deck_color(cost):
     assert mana_color_demand(spells, ["W", "U"])["U"] == 10
     lands = Counter(c["name"] for c in calculate_dynamic_mana_base(spells, [], ["W", "U"], 17))
     assert lands["Island"] > 0 and lands["Plains"] > 0
-
-
-def test_costless_gold_card_keeps_the_one_pip_estimate(metrics):
-    advisor = DraftAdvisor(metrics, [])
-    advisor.main_colors = ["W", "G"]
-    advisor.fixing_map = {"U": 1, "R": 1}
-    advisor.pool_metrics["fixing_count"] = 1
-    card = spell("No cost", "", ["U", "R"])
-    assert advisor._calculate_castability_v5(card, 2, 1, 2.0) == (0.45, "Bomb Splash")
 
 
 def test_greedy_double_pip_splash_needs_two_sources(metrics):

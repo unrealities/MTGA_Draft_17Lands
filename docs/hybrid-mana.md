@@ -25,7 +25,7 @@ Uses:
 - **Color feasibility and lane bonuses:** every required symbol must have an
   option in the lane. A playable hybrid gets the same on-color treatment as an
   equivalent spell with a solid pip.
-- **Splash feasibility:** every off-color symbol must have an option the
+- **Splash feasibility (deck builder):** every off-color symbol must have an option the
   fixing supports. `{U/R}` can use red fixing; `{G/U}{B}` in green still
   needs black fixing. The greedy builder's double-pip splash requires mana
   value 5 or greater and at least two fixing sources for that color. Previously
