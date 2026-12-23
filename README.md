@@ -241,6 +241,10 @@ effect of changing an app user's picks.
 
 This project uses `pytest` with `pytest-cov` for unit testing.
 
+Pytest sets `MTGA_DRAFT_TOOL_CONFIG_DIR` to a temporary directory before importing
+the app. This keeps test preferences separate from both the checkout's `config.json`
+and the installed app's settings. Scanner tests also use a temporary draft state file.
+
 ```bash
 poetry run pytest tests/
 poetry run pytest Tools/AdvisorReplay/tests

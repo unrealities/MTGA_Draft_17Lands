@@ -168,28 +168,24 @@ def restore_tk_scaling(session_tk_root):
     session_tk_root.tk.call("tk", "scaling", scaling)
 
 
-@pytest.fixture(autouse=True)
-def clean_draft_state():
-    """Ensures the active draft state file is wiped before and after every test
-    so the log scanner doesn't accidentally resume a draft from a previous test!"""
-    import os
+@pytest.fixture(scope="session", autouse=True)
+def draft_state_dir(tmp_path_factory):
+    """Redirect even session-scoped scanners before they load a saved draft."""
     from src import constants
 
-    state_file = os.path.join(constants.TEMP_FOLDER, "active_draft_state.json")
+    folder = tmp_path_factory.mktemp("draft_state")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(constants, "TEMP_FOLDER", str(folder))
+        yield folder
 
-    if os.path.exists(state_file):
-        try:
-            os.remove(state_file)
-        except Exception:
-            pass
 
+@pytest.fixture(autouse=True)
+def clean_draft_state(draft_state_dir):
+    """Clear only the test scanner's state between tests."""
+    state_file = draft_state_dir / "active_draft_state.json"
+    state_file.unlink(missing_ok=True)
     yield
-
-    if os.path.exists(state_file):
-        try:
-            os.remove(state_file)
-        except Exception:
-            pass
+    state_file.unlink(missing_ok=True)
 
 
 @pytest.fixture

@@ -35,9 +35,14 @@ def get_config_path():
     return os.path.join(config_dir, "config.json")
 
 
-# Use local config if it exists (Development mode), otherwise use User Data path
+# An explicit profile takes precedence over both checkout and user settings.
+_config_dir = os.environ.get("MTGA_DRAFT_TOOL_CONFIG_DIR")
 LOCAL_CONFIG = os.path.join(BASE_DIR, "config.json")
-if os.path.exists(LOCAL_CONFIG):
+if _config_dir:
+    CONFIG_FILE = os.path.abspath(os.path.join(_config_dir, "config.json"))
+    os.makedirs(os.path.dirname(CONFIG_FILE), exist_ok=True)
+    logger.info(f"Using explicit configuration file: {CONFIG_FILE}")
+elif os.path.exists(LOCAL_CONFIG):
     CONFIG_FILE = LOCAL_CONFIG
     logger.info(f"Using local configuration file: {CONFIG_FILE}")
 else:
