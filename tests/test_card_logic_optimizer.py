@@ -338,6 +338,54 @@ def test_optimize_deck_swaps_until_no_swap_helps(mock_sim, base_deck_and_sb):
 
 
 @patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
+def test_optimize_finishes_before_custom_deck_resorts_tied_sideboard(mock_sim):
+    """After the first swap, A ties Terrible 4 for the last sideboard slot."""
+    deck = [{"name": "Forest", "types": ["Land"], "count": 17}]
+    deck += [spell("A", 54, pair_wr=48)]
+    deck += [spell(name, 55, pair_wr=52) for name in "BCDE"]
+    deck += [spell("F", 51, pair_wr=53)]
+    deck += [spell(name, 55) for name in "GHIJKLMNOPQRSTUVW"]
+    sb = [spell("Premium", 60)]
+    sb += [spell(f"Terrible {i}", 50) for i in range(4)]
+    sb += [spell("Terrible 4", 50, pair_wr=48)]
+
+    final, remaining, _, note = optimize_deck(deck, sb, "G", ["G"], METRICS)
+
+    # Custom Deck sorts both sides before the player can press Optimize again.
+    def display_order(card):
+        return card.get("cmc", 0), card["name"]
+
+    shown = sorted(final, key=display_order)
+    shown_sb = sorted(remaining, key=display_order)
+    again, again_sb, _, _ = optimize_deck(shown, shown_sb, "G", ["G"], METRICS)
+    assert again == shown
+    assert again_sb == shown_sb
+    assert "-A, +Premium; -F, +A" in note
+    assert {c["name"] for c in remaining} == {"F", *(f"Terrible {i}" for i in range(5))}
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
+def test_optimize_breaks_main_deck_rating_ties_by_mana_value(mock_sim, reverse):
+    """Only the cheaper of two spells tied for fifth is worth replacing."""
+    deck = [{"name": "Forest", "types": ["Land"], "count": 17}]
+    deck += [spell(name, 55, pair_wr=48) for name in "BCDE"]
+    deck += [
+        spell("Archer", 55, "{3}{G}", pair_wr=50, cmc=4),
+        spell("Wolf", 51, pair_wr=50),
+        spell("Filler", 55, count=17),
+    ]
+    if reverse:
+        deck.reverse()
+    final, remaining, _, _ = optimize_deck(
+        deck, [spell("Bear", 54)], "G", ["G"], METRICS
+    )
+
+    assert [c["name"] for c in remaining] == ["Wolf"]
+    assert sum(c["count"] for c in final) == 40
+
+
+@patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
 def test_optimize_deck_follows_the_deck_colors_between_swaps(mock_sim, base_deck_and_sb):
     """Once the only red spell is cut, red sideboard spells no longer fit."""
     base_deck, base_sb = base_deck_and_sb
