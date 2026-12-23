@@ -35,7 +35,8 @@ GLOBAL_DECK_CACHE = {}
 # the top deck; on 17Lands pools that cost about a point of game win rate
 # where it fired (experiments/2026-12-17-same-pool).
 
-# Auto-Optimize tries this many deck spells against this many sideboard spells.
+# For each swap, Auto-Optimize tries this many deck spells against this many
+# sideboard spells.
 OPTIMIZE_CANDIDATES = 5
 
 
@@ -158,6 +159,46 @@ def _swap_one(deck, sb, out_card, in_card):
     return new_deck, new_sb
 
 
+def _rated_spells(cards, archetype_key):
+    """The spells with a GIH win rate, lowest first: the archetype's rate, or
+    All Decks for a card without one."""
+
+    def get_wr(c):
+        ratings = c.get("deck_colors", {})
+        pair_wr = float(ratings.get(archetype_key, {}).get("gihwr") or 0)
+        return pair_wr or float(ratings.get("All Decks", {}).get("gihwr") or 0)
+
+    rated = [(get_wr(c), c) for c in cards if "Land" not in c.get("types", [])]
+    return sorted((x for x in rated if x[0] > 0), key=lambda x: x[0])
+
+
+def _best_swap(deck, sb, archetype_key, colors, score):
+    """The one-copy swap that raises the deck score most among the shortlisted
+    spells, as (deck, sideboard, (cut, added)). None if no swap raises it."""
+    weakest = [c for _, c in _rated_spells(deck, archetype_key)][:OPTIMIZE_CANDIDATES]
+    castable = [c for c in sb if is_castable(c, colors, strict=True)]
+    strongest = sorted(
+        _rated_spells(castable, archetype_key), key=lambda x: x[0], reverse=True
+    )
+    strongest = [c for _, c in strongest][:OPTIMIZE_CANDIDATES]
+    base_score = score(deck) if weakest and strongest else 0.0
+    swaps = []
+    for out_card in weakest:
+        for in_card in strongest:
+            if out_card["name"] == in_card["name"]:
+                continue
+            new_deck, new_sb = _swap_one(deck, sb, out_card, in_card)
+            names = (out_card["name"], in_card["name"])
+            swaps.append((score(new_deck) - base_score, names, new_deck, new_sb))
+
+    # Equal gains go to the first pair by name
+    best = min(swaps, key=lambda s: (-s[0], s[1]), default=None)
+    if best is None or best[0] <= 1e-9:
+        return None
+    _, names, new_deck, new_sb = best
+    return new_deck, new_sb, names
+
+
 def optimize_deck(
     base_deck,
     base_sb,
@@ -167,11 +208,11 @@ def optimize_deck(
     *,
     build_context: BuildContext | None = None,
 ):
-    """Make the best score-improving swap among the candidates, if any.
+    """Make the best score-improving swap, again and again until none improves.
 
-    Shortlist spells by GIH win rate, falling back from archetype to All Decks.
-    Imported decks keep their original Power scoring context. Simulate only
-    the result for display.
+    archetype_key and colors are the starting deck's. Shortlist spells by GIH
+    win rate, falling back from archetype to All Decks. Imported decks keep
+    their original Power scoring context. Simulate only the result for display.
     """
     total_cards = sum(c.get("count", 1) for c in base_deck)
     if total_cards != 40:
@@ -182,13 +223,8 @@ def optimize_deck(
             f"Error: Deck must be exactly 40 cards to optimize (currently {total_cards}).",
         )
 
-    def get_wr(c):
-        ratings = c.get("deck_colors", {})
-        pair_wr = float(ratings.get(archetype_key, {}).get("gihwr") or 0)
-        return pair_wr or float(ratings.get("All Decks", {}).get("gihwr") or 0)
-
-    def rated_spells(cards):
-        return [c for c in cards if "Land" not in c.get("types", []) and get_wr(c) > 0]
+    # Only prices missing spells, which a one-for-one swap can't change
+    pool_size = total_cards + sum(c.get("count", 1) for c in base_sb)
 
     def score(deck):
         if build_context is not None:
@@ -196,40 +232,32 @@ def optimize_deck(
             # scoring rule for the original deck and every candidate swap.
             return build_context.score(deck, metrics)[0]
         spells = [c for c in deck if "Land" not in c.get("types", [])]
-        # The two colors with the most pips are the main ones, as for get_wr
+        # The two colors with the most pips are the main ones, as for the ratings
         active = active_deck_colors(mana_color_demand(spells))
         return calculate_holistic_score(
             deck, active, pool_size, metrics, splash_colors=active[2:]
         )[0]
 
-    # Only prices missing spells, which a one-for-one swap can't change
-    pool_size = total_cards + sum(c.get("count", 1) for c in base_sb)
-    weakest = sorted(rated_spells(base_deck), key=get_wr)[:OPTIMIZE_CANDIDATES]
-    strongest = sorted(
-        (c for c in rated_spells(base_sb) if is_castable(c, colors, strict=True)),
-        key=get_wr,
-        reverse=True,
-    )[:OPTIMIZE_CANDIDATES]
-    base_score = score(base_deck) if weakest and strongest else 0.0
-    swaps = []
-    for out_card in weakest:
-        for in_card in strongest:
-            if out_card["name"] == in_card["name"]:
-                continue
-            deck, sb = _swap_one(base_deck, base_sb, out_card, in_card)
-            names = (out_card["name"], in_card["name"])
-            swaps.append((score(deck) - base_score, names, deck, sb))
+    final_deck, final_sb, made = base_deck, base_sb, []
+    # Every swap raises the score, so no deck comes up twice and this ends
+    while swap := _best_swap(final_deck, final_sb, archetype_key, colors, score):
+        final_deck, final_sb, names = swap
+        made.append(names)
+        # A swap can change the deck's colors, and with them the ratings used
+        spells = [c for c in final_deck if "Land" not in c.get("types", [])]
+        preferred = build_context.colors if build_context else ()
+        colors = active_deck_colors(mana_color_demand(spells, preferred))
+        archetype_key = (
+            normalize_color_string("".join(colors[:2])) if colors else "All Decks"
+        )
 
-    final_deck, final_sb = base_deck, base_sb
-    # Equal gains go to the first pair by name
-    best = min(swaps, key=lambda s: (-s[0], s[1]), default=None)
-    if best and best[0] > 1e-9:
-        _, (out_name, in_name), final_deck, final_sb = best
-        note = f"Optimized: Power Up (-{out_name}, +{in_name})"
-    elif weakest:
-        note = "None of the swaps checked improved the deck score."
-    else:
+    if made:
+        swaps = "; ".join(f"-{out_name}, +{in_name}" for out_name, in_name in made)
+        note = f"Optimized: Power Up ({swaps})"
+    elif not _rated_spells(final_deck, archetype_key):
         note = "Optimized: no main-deck spell has a win rate to compare"
+    else:
+        note = "None of the swaps checked improved the deck score."
 
     final_stats = simulate_deck(final_deck, iterations=10000)
     return final_deck, final_sb, final_stats, note

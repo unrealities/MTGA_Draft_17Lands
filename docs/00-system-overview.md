@@ -45,7 +45,7 @@ graph TD
 | **Log Scanner**    | Tails `Player.log` on a background thread, executes normalized matching, manages state machine (Idle -> Drafting -> Sealed -> Game).                                       | OS File System   | **High** (App fails without it) |
 | **Data Manager**   | Downloads/Caches cloud datasets. Handles 17Lands/Scryfall fallback (if data is missing/incomplete).                                                                        | 17Lands API      | **High**                        |
 | **Advisor Engine** | The "Compositional Brain" (v5.5). Normalizes win-rates, calculates Z-Scores, weighs archetype win rates, applies Lane Commitment, measures pip-density, and blends in each card's value to the deck (`deck_value.py`).                | None (Pure Math) | **High**                        |
-| **Deck Builder**   | Interactive drag-and-drop deck construction environment. Ranks suggested builds by Power, allocates mana with Auto Lands and checks up to 25 one-spell swaps with Auto-Optimize. | Card Logic       | Medium                          |
+| **Deck Builder**   | Interactive drag-and-drop deck construction environment. Ranks suggested builds by Power, allocates mana with Auto Lands and makes one-spell swaps that raise Power with Auto-Optimize. | Card Logic       | Medium                          |
 | **Sealed Studio**  | A dedicated workspace for 90+ card pools featuring AI Shell Generation and a 1-to-1 MTGA-style visual CMC-stacked interface.                                               | Card Logic       | Medium                          |
 
 ## 4. Operational Lifecycle
