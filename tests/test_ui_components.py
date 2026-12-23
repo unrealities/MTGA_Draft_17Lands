@@ -147,6 +147,45 @@ class TestUIComponents:
         assert "bw_odd" in tree.item(children[0], "tags")  # A is now row 0
         assert "bw_even" in tree.item(children[1], "tags")  # Z is now row 1
 
+    def _run_pulse(self, tree, max_frames=100):
+        """Play the pending animation without waiting; return its background colors."""
+        frames = []
+        while tree._pulse_job is not None and len(frames) < max_frames:
+            tree.after_cancel(tree._pulse_job)
+            tree._animate_picked_row()
+            frames.append(str(tree.tag_configure("picked", "background")))
+        return frames
+
+    def test_treeview_without_picked_row_runs_no_timer(self, root):
+        tree = ModernTreeview(root, columns=["Val"])
+        tree.insert("", "end", values=("A",), tags=("bw_odd",))
+        tree.insert("", "end", values=("B",))
+
+        assert tree._pulse_job is None
+
+    def test_treeview_picked_row_animation_ends_on_the_normal_color(self, root):
+        tree = ModernTreeview(root, columns=["Val"])
+        normal = str(tree.tag_configure("picked", "background"))
+        tree.insert("", "end", values=("A",), tags=("picked",))
+
+        frames = self._run_pulse(tree)
+
+        assert len(frames) == 15
+        assert len(set(frames)) > 1
+        assert frames[-1] == normal
+        assert tree._pulse_job is None
+
+    def test_treeview_new_picked_row_restarts_the_animation(self, root):
+        tree = ModernTreeview(root, columns=["Val"])
+        tree.insert("", "end", values=("A",), tags=("picked",))
+        tree.after_cancel(tree._pulse_job)
+        tree._animate_picked_row()
+
+        tree.delete(*tree.get_children())
+        tree.insert("", "end", values=("B",), tags=("picked",))
+
+        assert len(self._run_pulse(tree)) == 15
+
     def test_autocomplete_empty_list_safety(self, root):
         """Ensure no DivisionByZero or index errors if hits is empty."""
         entry = AutocompleteEntry(root, completion_list=[])
