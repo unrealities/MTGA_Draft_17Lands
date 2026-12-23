@@ -156,17 +156,22 @@ def _swap_one(deck, sb, out_card, in_card):
     return new_deck, new_sb
 
 
-def _rated_spells(cards, archetype_key):
-    """The spells with a GIH win rate, lowest first: the archetype's rate, or
-    All Decks for a card without one."""
+def _rated_spells(cards, archetype_key, *, strongest_first=False):
+    """Rank spells by archetype GIH win rate, falling back to All Decks."""
 
     def get_wr(c):
         ratings = c.get("deck_colors", {})
         pair_wr = float(ratings.get(archetype_key, {}).get("gihwr") or 0)
         return pair_wr or float(ratings.get("All Decks", {}).get("gihwr") or 0)
 
+    def rank(entry):
+        wr, card = entry
+        # Match Custom Deck on ties so its post-swap sort cannot change the
+        # fifth candidate. Only the win rate reverses for the sideboard.
+        return (-wr if strongest_first else wr, card.get("cmc", 0), card["name"])
+
     rated = [(get_wr(c), c) for c in cards if "Land" not in c.get("types", [])]
-    return sorted((x for x in rated if x[0] > 0), key=lambda x: x[0])
+    return sorted((x for x in rated if x[0] > 0), key=rank)
 
 
 def _best_swap(deck, sb, archetype_key, colors, score):
@@ -174,9 +179,7 @@ def _best_swap(deck, sb, archetype_key, colors, score):
     spells, as (deck, sideboard, (cut, added)). None if no swap raises it."""
     weakest = [c for _, c in _rated_spells(deck, archetype_key)][:OPTIMIZE_CANDIDATES]
     castable = [c for c in sb if is_castable(c, colors, strict=True)]
-    strongest = sorted(
-        _rated_spells(castable, archetype_key), key=lambda x: x[0], reverse=True
-    )
+    strongest = _rated_spells(castable, archetype_key, strongest_first=True)
     strongest = [c for _, c in strongest][:OPTIMIZE_CANDIDATES]
     base_score = score(deck) if weakest and strongest else 0.0
     swaps = []
