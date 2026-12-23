@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from unittest.mock import MagicMock
 from src.log_scanner import ArenaScanner
@@ -9,6 +11,10 @@ def scanner():
     s = ArenaScanner("mock.log", MagicMock(), retrieve_unknown=False)
     s.draft_type = LIMITED_TYPE_DRAFT_PREMIER_V2
     return s
+
+
+def test_scanner_keeps_draft_state_in_pytest_storage(scanner, tmp_path_factory):
+    assert Path(scanner.state_file).is_relative_to(tmp_path_factory.getbasetemp())
 
 
 def test_stale_pool_wipe_different_draft_id(scanner):
