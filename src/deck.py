@@ -6,8 +6,9 @@ A Deck never changes in place: every edit returns a new one, so a background
 thread can keep reading the deck it was given. Each card name has one entry per
 side, and its "count" says how many copies there are.
 
-Arena supplies basic lands for free. They can always be added to the main deck,
-disappear when removed and are never listed in the sideboard.
+Plains, Island, Swamp, Mountain and Forest are free in Limited. They can always
+be added to the main deck, disappear when removed and are never listed in the
+sideboard. Snow-covered basics and Wastes are cards of the pool like any other.
 """
 
 from collections import Counter
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
     from src.card_logic import DeckMetrics
 
 DECK_SIZE = 40
-_BASIC_COLORS = {"Plains": "W", "Island": "U", "Swamp": "B", "Mountain": "R", "Forest": "G"}
+_FREE_LAND_COLORS = {"Plains": "W", "Island": "U", "Swamp": "B", "Mountain": "R", "Forest": "G"}
 _NOT_CREATURE_TYPES = {
     "Creature",
     "Instant",
@@ -43,17 +44,18 @@ _NOT_CREATURE_TYPES = {
 }
 
 
-def is_basic_land(name: str) -> bool:
-    return name in constants.BASIC_LANDS
+def is_free_land(name: str) -> bool:
+    """Whether a Limited deck may have any number of these. constants.BASIC_LANDS
+    also lists the snow-covered basics and Wastes, which must be in the pool."""
+    return name in _FREE_LAND_COLORS
 
 
-def _basic_land(name: str) -> Dict:
-    color = _BASIC_COLORS.get(name.removeprefix("Snow-Covered "))
+def _free_land(name: str) -> Dict:
     return {
         "name": name,
         "cmc": 0,
         "types": ["Land", "Basic"],
-        "colors": [color] if color else [],
+        "colors": [_FREE_LAND_COLORS[name]],
     }
 
 
@@ -86,7 +88,7 @@ def _move(
         for c in source
         if c is not card or c["count"] > count
     )
-    return left, target if is_basic_land(name) else _add(target, card, count)
+    return left, target if is_free_land(name) else _add(target, card, count)
 
 
 @dataclass(frozen=True)
@@ -120,7 +122,7 @@ class Deck:
         for card in main:
             sides[0] = _add(sides[0], card, card.get("count", 1))
         for card in sideboard:
-            if not is_basic_land(card["name"]):
+            if not is_free_land(card["name"]):
                 sides[1] = _add(sides[1], card, card.get("count", 1))
         return cls(sides[0], sides[1], build_context)
 
@@ -137,15 +139,15 @@ class Deck:
 
         main = []
         for name, count in main_counts.items():
-            if not is_basic_land(name):
+            if not is_free_land(name):
                 count = min(count, owned.get(name, 0))
             if count > 0:
-                main.append({**(cards.get(name) or _basic_land(name)), "count": count})
+                main.append({**(cards.get(name) or _free_land(name)), "count": count})
 
         sideboard = [
             {**cards[name], "count": count - main_counts.get(name, 0)}
             for name, count in owned.items()
-            if not is_basic_land(name) and count > main_counts.get(name, 0)
+            if not is_free_land(name) and count > main_counts.get(name, 0)
         ]
         return cls(tuple(main), tuple(sideboard))
 
@@ -167,9 +169,9 @@ class Deck:
     def move_to_main(self, name: str, count: int = 1) -> "Deck":
         """This deck with count copies moved to the main deck, or this same deck
         if the sideboard has fewer."""
-        if is_basic_land(name) and count > 0:
+        if is_free_land(name) and count > 0:
             return self._with_sides(
-                _add(self.main, _basic_land(name), count), self.sideboard
+                _add(self.main, _free_land(name), count), self.sideboard
             )
         moved = _move(self.sideboard, self.main, name, count)
         return self._with_sides(moved[1], moved[0]) if moved else self
@@ -232,7 +234,7 @@ class Deck:
 
         deck = self
         for card in self.main:
-            if is_basic_land(card["name"]):
+            if is_free_land(card["name"]):
                 deck = deck.move_to_sideboard(card["name"], card["count"])
 
         slots = max(0, DECK_SIZE - _copies(spells))

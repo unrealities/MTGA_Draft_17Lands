@@ -106,6 +106,23 @@ def test_drafted_basics_are_not_listed_in_the_sideboard():
     assert [c["name"] for c in sideboard] == ["Bear"]
 
 
+def test_restored_builds_keep_only_the_owned_snow_lands(tmp_path, monkeypatch):
+    from src import constants
+
+    monkeypatch.setattr(constants, "TEMP_FOLDER", str(tmp_path))
+    pool = [{"name": "Snow-Covered Island", "types": ["Land", "Basic"]}]
+    session = SealedSession("snow")
+    session.load_pool(pool)
+    assert session.move_to_main("Snow-Covered Island", 2) is False
+    # Builds saved by earlier versions can hold more copies than the pool.
+    session.variants["Build 1"].main_deck_counts = {"Snow-Covered Island": 5, "Wastes": 2}
+    session.save_session()
+
+    restored = SealedSession.load_session("snow", pool)
+
+    assert restored.variants["Build 1"].main_deck_counts == {"Snow-Covered Island": 1}
+
+
 def test_auto_lands_moves_nonbasics_that_do_not_fit_to_the_sideboard():
     session = SealedSession("auto_lands")
     session.load_pool(

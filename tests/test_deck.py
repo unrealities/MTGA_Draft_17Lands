@@ -1,6 +1,9 @@
 """Tests for src/deck.py: one main deck plus its sideboard."""
 
+import pytest
+
 from src.advisor.deck_builder import BuildContext
+from src.card_logic import copy_deck
 from src.deck import Deck
 
 
@@ -74,15 +77,53 @@ def test_moving_more_copies_than_there_are_changes_nothing():
 
 
 def test_basics_are_free_to_add_and_vanish_when_removed():
-    deck = Deck().move_to_main("Forest", 9).move_to_main("Snow-Covered Island")
+    deck = Deck().move_to_main("Forest", 9).move_to_main("Island")
 
-    assert counts(deck.main) == {"Forest": 9, "Snow-Covered Island": 1}
+    assert counts(deck.main) == {"Forest": 9, "Island": 1}
     assert [c["colors"] for c in deck.main] == [["G"], ["U"]]
 
     fewer = deck.move_to_sideboard("Forest", 2)
 
-    assert counts(fewer.main) == {"Forest": 7, "Snow-Covered Island": 1}
+    assert counts(fewer.main) == {"Forest": 7, "Island": 1}
     assert fewer.sideboard == ()
+
+
+@pytest.mark.parametrize("name", ["Snow-Covered Island", "Wastes"])
+def test_other_basics_are_limited_to_the_copies_in_the_pool(name):
+    drafted = {"name": name, "types": ["Land", "Basic"], "colors": []}
+    deck = Deck.from_pool([spell("Bear"), drafted], {"Bear": 1})
+
+    assert Deck().move_to_main(name).main == ()
+    assert deck.move_to_main(name, 2) is deck
+
+    moved = deck.move_to_main(name)
+    assert counts(moved.main) == {"Bear": 1, name: 1}
+    assert moved.move_to_main(name) is moved
+    assert copy_deck(moved.main, moved.sideboard) == f"Deck\n1 Bear\n1 {name}\n"
+
+    back = moved.move_to_sideboard(name)
+    assert counts(back.sideboard) == {name: 1}
+    assert copy_deck(back.main, back.sideboard) == (
+        f"Deck\n1 Bear\n\nSideboard\n1 {name}\n"
+    )
+
+
+def test_drafted_wastes_survive_import_clear_and_new_picks():
+    wastes = {"name": "Wastes", "types": ["Land", "Basic"]}
+    deck = Deck.from_lists([spell("Bear"), wastes], [wastes])
+
+    assert counts(deck.sideboard) == {"Wastes": 1}
+    assert counts(deck.clear().sideboard) == {"Wastes": 2, "Bear": 1}
+    assert counts(deck.add_picks([wastes] * 3).sideboard) == {"Wastes": 2}
+
+
+def test_auto_lands_keeps_drafted_snow_lands_and_adds_no_more_of_them():
+    snow = {"name": "Snow-Covered Forest", "types": ["Land", "Basic"], "colors": ["G"]}
+    deck = Deck.from_lists([spell("Bear", 23), snow])
+
+    assert counts(deck.auto_lands().main) == {
+        "Bear": 23, "Snow-Covered Forest": 1, "Forest": 16,
+    }
 
 
 def test_auto_lands_replaces_basics_and_fills_to_forty():

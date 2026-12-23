@@ -97,7 +97,7 @@ The score also asks how much each card would add to the deck the pool can make.
 
 ## 10. Interactive Deck Building & AI Optimization
 
-Custom Deck, Suggest Deck and Sealed Studio share `src/deck.py`. A `Deck` is one main deck plus its sideboard, and every edit returns a new one. Basic lands are free: they can always be added, disappear when removed, and are never listed in a sideboard or its export, even if they were drafted. If the deck is edited while Custom Deck simulates or optimizes it, the result is discarded and the panel asks to run it again.
+Custom Deck, Suggest Deck and Sealed Studio share `src/deck.py`. A `Deck` is one main deck plus its sideboard, and every edit returns a new one. Plains, Island, Swamp, Mountain and Forest are free: they can always be added, disappear when removed, and are never listed in a sideboard or its export, even if they were drafted. Snow-covered basics and Wastes are limited to the copies in the pool, like any other card. If the deck is edited while Custom Deck simulates or optimizes it, the result is discarded and the panel asks to run it again.
 
 ### A. Frank Karsten Mana Base Engine ("Auto-Lands")
 

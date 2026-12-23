@@ -9,7 +9,7 @@ import os
 import logging
 from typing import List, Dict, Optional, Tuple
 from src import constants
-from src.deck import Deck, is_basic_land
+from src.deck import Deck, is_free_land
 
 logger = logging.getLogger(__name__)
 
@@ -261,11 +261,11 @@ class SealedSession:
             for k, v_data in data.get("variants", {}).items():
                 variant = SealedVariant.from_dict(v_data)
                 variant.main_deck_counts = {
-                    name: count if is_basic_land(name) else min(
+                    name: count if is_free_land(name) else min(
                         count, session._pool_inventory[name]
                     )
                     for name, count in variant.main_deck_counts.items()
-                    if is_basic_land(name) or name in session._pool_inventory
+                    if is_free_land(name) or name in session._pool_inventory
                 }
                 session.variants[k] = variant
             return session
