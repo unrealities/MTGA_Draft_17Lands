@@ -44,7 +44,8 @@ The Monte Carlo simulator keeps both hybrid options per pip and matches pips
 to distinct sources (PR #204). A fetch land needs its own eligible target
 still in the library. Searches for a land type can find typed duals unless
 they require a basic. Fetch choices are evaluated independently for each
-spell, ignoring tapped entry and changes to later draws.
+spell, ignoring changes to later draws. A land that enters tapped, or
+fetches a land that does, pays only from the turn after it is played.
 
 The simulator counts `{2/U}` as two
 generic mana, never as one blue. It treats `{C}` and snow as generic and does

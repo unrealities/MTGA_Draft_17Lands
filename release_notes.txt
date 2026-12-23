@@ -1,3 +1,11 @@
+===================== RELEASE NOTES 4.38 =====================
+* [Deck Builder] Suggestions with identical labels keep distinct builds (#308). Auto-Optimize repeats improving swaps until none of those checked raises Power, with stable tie-breaking (#312, #318).
+* [Mana Simulator] Counts lands that enter tapped when estimating castability (#310).
+* [Performance] Reuses advisor widgets, stops idle table animation and avoids copying nested card statistics (#313, #314, #315).
+* [Draft Logs] Omits account inventory from newly saved draft logs (#316).
+* [Mini Mode] Pick highlights survive alternating row stripes when mana colors are disabled (#317).
+* [Development] Tests use isolated preferences and draft state (#317). Packaged builds exclude unused Pillow ImageMath modules affected by CVE-2026-137940. Existing release tags are not reused for different commits.
+
 ===================== RELEASE NOTES 4.37 =====================
 * [Deck Builder] Suggest Deck keeps Safe Core in Power order. A higher-scoring splash deck can now appear first (JamesYouL2, #302).
 * [Deck Builder] Auto-Optimize checks up to 25 one-spell swaps and makes the best improvement to Power. If none helps, your deck stays unchanged. Imported builds keep their original colors and pool size for scoring (JamesYouL2 and unrealities, #303).

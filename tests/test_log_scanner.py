@@ -7,7 +7,7 @@ import pytest
 import os
 from unittest.mock import patch, MagicMock
 from src import constants
-from src.log_scanner import ArenaScanner
+from src.log_scanner import ArenaScanner, strip_inventory
 from tests.test_log_scanner_data import (
     TEST_SETS,
     MSH_CONTENDER_DRAFT_ENTRIES_2026_7_7,
@@ -582,6 +582,47 @@ def test_bot_draft_event_name_reads_pack_and_pick(function_scanner):
         r'[UnityCrossThreadLogger]==> BotDraftDraftPick {"id":"5d026cdb-91bd-4bbf-bcbf-4ef734670c3e","request":"{\"EventName\":\"Y26_FRA_Bot_Draft_20261017\",\"PickInfo\":{\"EventName\":\"Y26_FRA_Bot_Draft_20261017\",\"CardIds\":[\"106259\"],\"PackNumber\":0,\"PickNumber\":0}}"}',
         FRA_BOT_DRAFT_STATUS_P1P2,
     )
+    assert function_scanner.draft_data_search()
+    assert function_scanner.retrieve_current_pack_and_pick() == (1, 2)
+    assert function_scanner.taken_cards == ["106259"]
+
+
+def test_strip_inventory_leaves_other_lines_unchanged():
+    broken = '{"DTO_InventoryInfo":{"Gold":1'
+    for line in (FRA_BOT_DRAFT_EVENT, FRA_BOT_DRAFT_STATUS_P1P1, broken):
+        assert strip_inventory(line) == line
+
+
+def test_strip_inventory_keeps_card_pool_searchable():
+    line = '{"Course":{"CardPool":[1,2]},"InventoryInfo":{"Gold":1}}'
+    assert strip_inventory(line) == '{"Course":{"CardPool":[1,2]}}'
+
+
+def test_draft_log_omits_inventory_and_replays(function_scanner, tmp_path, monkeypatch):
+    monkeypatch.setattr(constants, "DRAFT_LOG_FOLDER", str(tmp_path))
+    status = FRA_BOT_DRAFT_STATUS_P1P2[:-1] + (
+        ',"DTO_InventoryInfo":{"Gold":4321,"Cosmetics":{"ArtStyles":[{"Id":1}]}}}'
+    )
+    with open(TEST_LOG_FILE_LOCATION, "a", encoding="utf-8") as log_file:
+        log_file.write(FRA_BOT_DRAFT_EVENT + "\n" + status + "\n")
+
+    function_scanner.log_enable(True)
+    try:
+        assert function_scanner.draft_start_search()
+        assert function_scanner.draft_data_search()
+    finally:
+        function_scanner.log_enable(False)
+        for handler in list(function_scanner.draft_log.handlers):
+            function_scanner.draft_log.removeHandler(handler)
+            handler.close()
+
+    (saved,) = tmp_path.glob("DraftLog_*.log")
+    text = saved.read_text(encoding="utf-8")
+    assert "DraftPack" in text
+    assert "InventoryInfo" not in text
+
+    function_scanner.set_arena_file(str(saved))
+    assert function_scanner.draft_start_search()
     assert function_scanner.draft_data_search()
     assert function_scanner.retrieve_current_pack_and_pick() == (1, 2)
     assert function_scanner.taken_cards == ["106259"]

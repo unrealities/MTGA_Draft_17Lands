@@ -2,7 +2,7 @@
 
 Magic: The Gathering Arena draft tool that utilizes 17Lands data.
 
-**Version 4.37.** Auto-Optimize now checks up to 25 swaps and takes the one that improves deck Power most. Suggest Deck keeps Safe Core in score order. Fetch lands need a legal target in the mana simulator, and Mini Mode remembers your tier sort between picks. See the [release notes](release_notes.txt).
+**Version 4.38.** Auto-Optimize keeps improving your deck in one press. The mana simulator accounts for tapped lands, Mini Mode preserves pick highlights, and advisor refreshes do less work. See the [release notes](release_notes.txt).
 
 **This application will automatically support new sets as soon as the sets are released on Arena _and_ the data is available on the [17Lands card ratings](https://www.17lands.com/card_ratings) page.**
 
@@ -80,7 +80,7 @@ macOS actively quarantines unsigned apps downloaded from the internet. To run th
 
 - **Compositional Brain (v5.5):** A custom tactical engine that calculates a 0-100 `VALUE` score for cards in your pack. It dynamically weights raw Z-Score power, archetype win rates, color lane commitment, castability, curve needs, and each card's value to the deck your pool can build to suggest optimal picks. Look for the ⭐ symbol for elite "Bomb" picks. You can turn it off under `File -> Preferences...`.
 - **Suggest Deck** ranks builds by Power. The Safe Core label identifies a consistent build, even when a higher-scoring splash deck comes first.
-- **Auto-Optimize Deck** checks up to 25 one-spell swaps in your 40-card deck and makes the one that improves Power most. It tries your five lowest-rated spells against the five highest-rated sideboard spells that fit the deck's spell colors. Ratings are games-in-hand win rates for the two colors with the most mana symbols, or All Decks for cards missing a pair rating. Decks imported from Suggest Deck keep their original main and splash colors for scoring until you manually change the spells. If none of the swaps checked raises Power, the deck stays as it is. Use Auto Lands to adjust your mana base.
+- **Auto-Optimize Deck** improves your 40-card deck one spell at a time. It checks up to 25 swaps, makes the one that improves Power most, and repeats until none of the swaps checked helps. The result lists every swap. Each time, it tries your five lowest-rated spells against the five highest-rated sideboard spells that fit the deck's spell colors. Ratings are games-in-hand win rates for the two colors with the most mana symbols, or All Decks for cards missing a pair rating. Decks imported from Suggest Deck keep their original main and splash colors for scoring until you manually change the spells. If no swap raises Power at the start, the deck stays as it is. Use Auto Lands to adjust your mana base.
 - **Sealed Studio:** A fully interactive drag-and-drop workspace specifically tailored for Sealed deckbuilding. Features an AI Shell Generator that automatically builds the top 3 mathematically optimal deck variants for your specific pool (e.g., Safe 2-Color, Greedy Splash, Aggro Curve). Saved sessions are isolated by Arena entry, restored decks respect the current pool, and clipboard imports keep sideboard cards out of the main deck.
 - **Mana Base Tools:** Auto Lands uses the pip-based mana allocation rule to fill the land slots of a 40-card deck, counting every card copy. Nonbasic lands trimmed to make room move to the sideboard. It no longer searches simulated land permutations. Hybrid costs use a color the deck can pay rather than requiring both halves; generic and Phyrexian alternatives do not force an extra color. The advisor, splash checks and deck labels share these payment rules. The simulator reads land abilities and checks for a distinct legal target still in the library for each fetch land. It allows one land drop per turn and shares a mana budget across ramp cards. See [Hybrid Mana](docs/hybrid-mana.md) for the payment rules and limitations.
 - **Automated Cloud Datasets:** The Cloud ETL Pipeline compiles and distributes the latest 17Lands telemetry every day, using [MTGpile's Arena schedule](https://mtgpile.com/api/v1/events/arena/all.json), compiled from Wizards of the Coast's published schedules, to select active supported sets and formats. When you open the app, it syncs the data for active Arena events in the background. View the [live dataset calendar](https://unrealities.github.io/MTGA_Draft_17Lands/calendar.html), including the source update date, or read the [ETL documentation](docs/05-server-etl-pipeline.md).
@@ -120,7 +120,7 @@ Access Settings via `File -> Preferences...`
 - **UI Scale:** Increase or decrease the application text and image sizes globally (from 40% up to 250%). Perfect for smaller laptop displays or massive 4k monitors.
 - **Highlight Row by Mana Cost:** Colors the background of table rows based on the card's color identity.
 - **Auto-Switch Deck Filter to Best Colors:** When the filter is set to "Auto", the app tracks your picks and will automatically switch to displaying data for your confirmed color pair once your lane is identified.
-- **Enable Draft Log Creation:** Records the draft step-by-step in a readable log file within the `./Logs` folder.
+- **Enable Draft Log Creation:** Records the draft step-by-step in a readable log file within the `./Logs` folder. Your account inventory (currency and cosmetics) is left out.
 - **Show Draft Advisor:** Turn off to hide the Advisor panel and the Mini Mode Advisor tab and skip the advisor's work on each pick. The Value column and the ⭐ pack markers come from the advisor, so they go blank too.
 
 ---
@@ -241,6 +241,10 @@ effect of changing an app user's picks.
 
 This project uses `pytest` with `pytest-cov` for unit testing.
 
+Pytest sets `MTGA_DRAFT_TOOL_CONFIG_DIR` to a temporary directory before importing
+the app. This keeps test preferences separate from both the checkout's `config.json`
+and the installed app's settings. Scanner tests also use a temporary draft state file.
+
 ```bash
 poetry run pytest tests/
 poetry run pytest Tools/AdvisorReplay/tests
@@ -265,15 +269,19 @@ Before releasing, run **Build & Publish Release** on the release branch with
 **publish disabled** (the default). This runs all nine Python combinations,
 JavaScript tests, dependency audits, and builds and smoke-tests the three platform
 packages without publishing. The same checks gate automatic publication after
-merging to `main` or `master`. If GitHub-hosted macOS runners are unavailable,
-use the workflow's `local_macos` option with a registered macOS ARM64 runner
-labeled `mtga-release` and preinstalled Python 3.12, 3.13 and 3.14 in the runner
-tool cache. To recover publication after merge, dispatch the workflow on the
-merged branch with both `local_macos` and `publish` enabled.
+merging to `main` or `master`. Automatic releases use the registered macOS ARM64
+runner labeled `mtga-release` with preinstalled Python 3.12, 3.13 and 3.14 in the
+runner tool cache; set the repository Actions variable
+`MTGA_RELEASE_MACOS_RUNNER=hosted` to opt back into GitHub-hosted macOS.
+For manual dispatches, choose `local_macos` to use the registered runner or leave
+it unchecked to use GitHub-hosted macOS. To recover publication after merge,
+dispatch the workflow on the merged branch with `publish` enabled.
 
 ### Automated Releases & Version Management
 
-GitHub Actions runs the release workflow on pushes to `main` or `master`. It derives the tag from `APPLICATION_VERSION` in `src/constants.py`, uses the top entry in `release_notes.txt` for the release body, and publishes the macOS, Linux, and Windows packages with their SHA-256 hashes.
+GitHub Actions runs the release workflow on pushes to `main` or `master`. It derives the tag from `APPLICATION_VERSION` in `src/constants.py`, uses the top entry in `release_notes.txt` for the release body, and publishes the macOS, Linux, and Windows packages with their SHA-256 hashes. A version already published for another commit is not overwritten: the builds and tests still run, but publishing waits for a version bump. A retry for the same tagged commit can finish an interrupted release.
+
+The Python dependency audit remains blocking. Pillow 13.0.0 has an upstream [ImageMath advisory](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) with no patched release as of December 23, 2026. The app does not use the affected operators; PyInstaller explicitly excludes both modules and a frozen-executable check verifies their absence. CI temporarily ignores only CVE-2026-137940 for exactly Pillow 13.0.0 until January 15, 2027 UTC. Upgrade Pillow and remove the exception as soon as a fixed release is available. All other advisories remain blocking.
 
 **The Workflow:**
 

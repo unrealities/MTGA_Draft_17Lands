@@ -105,10 +105,11 @@ def test_compact_overlay_resizing_logic(mock_wm, mock_ov, root, mock_app_context
         mock_write.assert_called_once()
 
 
+@pytest.mark.parametrize("card_colors", [False, True])
 @patch("tkinter.Toplevel.overrideredirect")
 @patch("tkinter.Toplevel.wm_overrideredirect")
 def test_compact_overlay_update_data_population(
-    mock_wm, mock_ov, root, mock_app_context
+    mock_wm, mock_ov, root, mock_app_context, card_colors
 ):
     """Verifies that injecting pack data correctly populates the Treeview elements and handles missing tags."""
     config = Configuration()
@@ -123,8 +124,7 @@ def test_compact_overlay_update_data_population(
         "TIER0",
     ]
 
-    # Bypass a UI rendering bug that accidentally overwrites the 'picked' tag with zebra striping
-    config.settings.card_colors_enabled = True
+    config.settings.card_colors_enabled = card_colors
 
     overlay = CompactOverlay(root, mock_app_context, config, lambda: None)
 
@@ -189,6 +189,8 @@ def test_compact_overlay_update_data_population(
     bolt_vals = tree.item(rows[0])["values"]
     assert "⭐ Lightning Bolt" in str(bolt_vals[0])
     assert "A+" in str(bolt_vals)
+    if not card_colors:
+        assert "elite_bomb" in tree.item(rows[0], "tags")
 
     # Verify 'Picked' formatting
     counterspell_tags = tree.item(rows[1])["tags"]
