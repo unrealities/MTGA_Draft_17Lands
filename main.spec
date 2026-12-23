@@ -17,7 +17,9 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # ImageMath is unused and its integer division/modulo are affected by
+    # CVE-2026-137940. Do not include either module in distributed binaries.
+    excludes=["PIL.ImageMath", "PIL._imagingmath"],
     noarchive=False,
     optimize=0,
 )

@@ -1,6 +1,6 @@
 # System Overview & Architecture
 
-**Status:** Active | **Current Version:** 4.37 | **Target:** Architecture Specification
+**Status:** Active | **Current Version:** 4.38 | **Target:** Architecture Specification
 
 ## 1. Introduction
 

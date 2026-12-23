@@ -25,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -83,7 +83,16 @@ jobs:
           python -m venv "$RUNNER_TEMP/dependency-audit"
           "$RUNNER_TEMP/dependency-audit/bin/python" -m pip install pip-audit
           site_packages=$(poetry run python -c "import sysconfig; print(sysconfig.get_path('purelib'))")
-          "$RUNNER_TEMP/dependency-audit/bin/pip-audit" --path "$site_packages" --progress-spinner off
+          audit_args=(--path "$site_packages" --progress-spinner off)
+          # GHSA-rr9w-vmjp-9cg9: no patched release yet; the affected ImageMath
+          # operators are not used, and both modules are excluded at build time.
+          # This exception expires automatically and applies only to the pinned version.
+          pillow_version=$(poetry run python -c "from importlib.metadata import version; print(version('Pillow'))")
+          if [[ "$pillow_version" == "13.0.0" && "$(date -u +%Y%m%d)" -lt 20270115 ]]; then
+            echo "::warning::Temporary CVE-2026-137940 exception for unused Pillow ImageMath (expires 2027-01-15 UTC)"
+            audit_args+=(--ignore-vuln CVE-2026-137940)
+          fi
+          "$RUNNER_TEMP/dependency-audit/bin/pip-audit" "${audit_args[@]}"
 
   javascript:
     name: JavaScript
