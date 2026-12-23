@@ -112,12 +112,10 @@ def test_optimize_deck_tries_the_lowest_rated_by_archetype(mock_sim, base_deck_a
     for i in range(5):  # five spells the archetype rates below the Behemoth
         base_deck[17 + i] = spell(f"Bear {i}", 54.0 if i == 3 else 55.0, pair_wr=45.0)
 
-    final_deck, _, _, opt_note = optimize_deck(
-        base_deck, base_sb, "G", ["G"], METRICS
-    )
+    _, _, _, opt_note = optimize_deck(base_deck, base_sb, "G", ["G"], METRICS)
 
-    assert "Clunky Behemoth" in [c["name"] for c in final_deck]
-    assert opt_note == "Optimized: Power Up (-Bear 3, +Premium 2-Drop)"
+    # The first swap: the Behemoth isn't among the five tried
+    assert opt_note.startswith("Optimized: Power Up (-Bear 3, +Premium 2-Drop")
 
 
 @patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
@@ -314,3 +312,50 @@ def test_optimization_only_compares_known_win_rates(mock_sim, base_deck_and_sb):
     new_deck, _, _, _ = optimize_deck(deck, sb, "G", ["G"], METRICS)
     assert deck[-1] in new_deck
     assert any(c["name"] == sb[0]["name"] for c in new_deck)
+
+
+@patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
+def test_optimize_deck_swaps_until_no_swap_helps(mock_sim, base_deck_and_sb):
+    """One press makes every improving swap, names each, and simulates once."""
+    base_deck, base_sb = base_deck_and_sb
+    base_sb += [spell("Second Best", 58.0), spell("Third Best", 57.0), spell("Worse", 50.0)]
+
+    final_deck, final_sb, _, note = optimize_deck(base_deck, base_sb, "G", ["G"], METRICS)
+
+    names = {c["name"] for c in final_deck}
+    assert {"Premium 2-Drop", "Second Best", "Third Best"} <= names
+    assert not {"Clunky Behemoth", "Worse"} & names
+    assert sum(c["count"] for c in final_deck) == 40
+    assert sum(c["count"] for c in final_sb) == 4
+    assert note.startswith("Optimized: Power Up (-Clunky Behemoth, +Premium 2-Drop; -Bear ")
+    assert note.count("; ") == 2
+    mock_sim.assert_called_once()
+
+    # Nothing is left for a second press
+    again, _, _, note = optimize_deck(final_deck, final_sb, "G", ["G"], METRICS)
+    assert again == final_deck
+    assert "swaps checked" in note
+
+
+@patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
+def test_optimize_deck_follows_the_deck_colors_between_swaps(mock_sim, base_deck_and_sb):
+    """Once the only red spell is cut, red sideboard spells no longer fit."""
+    base_deck, base_sb = base_deck_and_sb
+    base_deck[-1] = spell("Red Splash", 50.0, "{1}{R}", colors=["R"])
+    base_sb.append(spell("Red Card", 59.0, "{1}{R}", colors=["R"]))
+
+    final_deck, final_sb, _, note = optimize_deck(
+        base_deck, base_sb, "RG", ["G", "R"], METRICS
+    )
+
+    assert note == "Optimized: Power Up (-Red Splash, +Premium 2-Drop)"
+    assert {c["name"] for c in final_sb} == {"Red Splash", "Red Card"}
+
+
+@patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
+def test_optimize_deck_without_ratings_says_so(mock_sim, base_deck_and_sb):
+    base_deck, base_sb = base_deck_and_sb
+    unrated = [{**c, "deck_colors": {}} for c in base_deck]
+    final_deck, _, _, note = optimize_deck(unrated, base_sb, "G", ["G"], METRICS)
+    assert final_deck == unrated
+    assert note == "Optimized: no main-deck spell has a win rate to compare"
