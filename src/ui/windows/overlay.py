@@ -545,8 +545,7 @@ class CompactOverlay(tb.Toplevel):
             for i, row in enumerate(processed_rows):
                 if (
                     not self.configuration.settings.card_colors_enabled
-                    and "elite" not in row["tag"]
-                    and "high" not in row["tag"]
+                    and row["tag"] in ("bw_odd", "bw_even")
                 ):
                     row["tag"] = "bw_odd" if i % 2 == 0 else "bw_even"
                 tree.insert(
