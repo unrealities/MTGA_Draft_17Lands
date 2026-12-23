@@ -71,10 +71,8 @@ less than before.
 Modern Limited is dictated by "Mana Velocity" and "Mana Stability."
 
 - **Removed penalties (4.33):** Curve Too Heavy (`0.7x` after four 5+ mana cards) and Removal Saturated (`0.8x` after six removal spells) no longer affect scores.
-- **Creature Quota:** From Pack 2, creatures receive `1.25x` when the projected creature count is below 13.
-- **Velocity Target:** 7+ "Early Plays" (CMC <= 2 Creatures or cheap interaction).
-- **Velocity Hunger:** The engine projects your final 2-drop count based on your current pool relative to the remaining picks in the draft. If the projection is below 7 entering Pack 2, early plays receive a "Critical: Needs 2-Drops" multiplier (up to 1.5x).
-- **Dynamic Fixing Hunger:** The engine actively monitors whether you are drafting a highly synergistic 2-color deck, or moving towards a "Good Stuff" 3/4-color splash strategy. If the number of drafted off-color playables exceeds your dedicated fixing tools (dual lands, treasures, dorks) by Pack 2, fixing cards receive a massive `1.4x` "Critical: Needs Fixing" multiplier. The optional `1.15x` Premium Fixing and `1.3x` Enables Bomb Splash bonuses are removed in 4.32. The deck builder's Greedy Splash (section 10) is separate.
+- **Pool needs:** Only a card's value to the deck (section 9) looks at what the pool is short of: playables in its colors, and fixing for a deck of three or more colors. Creatures, removal and 2-drops have no quota.
+- **Removed multipliers (after 4.38):** From Pack 2 the engine also multiplied creatures (`1.25x`), fixing (`1.4x`), removal (`1.3x`) and 2-drops (up to `1.5x`; `1.1x` in Pack 1) when the pool was short of them, with "Critical: Needs ..." reasons. In simulated drafts of 1,000 17Lands drafts in each of 19 sets, decks came out as good without them: +0.04 win rate points on the deck score and +0.02 on a second model of deck strength.
 
 ---
 
@@ -92,8 +90,6 @@ Replays of 15,000 17Lands drafts showed that value over replacement, the late-si
 ## 7. Semantic Role Analysis (Interaction)
 
 The app parses Scryfall community tags to understand a card's functional role. The artifact, graveyard and counters synergy multipliers and their three ETL tag queries were removed in 4.32 because those tags were absent from the checked datasets. Custom datasets carrying those tags no longer receive the corresponding bonuses.
-
-- **Hard Removal Quota:** Targets 3+ removal spells. If the pool is lacking entering Pack 2, interaction cards receive a `1.3x` panic multiplier.
 
 ---
 
