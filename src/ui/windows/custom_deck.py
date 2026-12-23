@@ -467,11 +467,11 @@ class CustomDeckPanel(ttk.Frame):
         self.sim_executor.submit(self._run_auto_optimize_task)
 
     def _run_auto_optimize_task(self):
-        """Make improving one-spell swaps until none helps, and simulate the result."""
+        """Try one-spell swaps, take the best improvement and simulate the result."""
         self.after(
             0,
             lambda: self._show_sim_loading(
-                "Auto-Optimizing: checking card swaps..."
+                "Auto-Optimizing: checking one-card swaps..."
             ),
         )
         try:
