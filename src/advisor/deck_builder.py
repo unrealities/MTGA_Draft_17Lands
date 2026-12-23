@@ -3,7 +3,6 @@ src/advisor/deck_builder.py
 AI Deck Suggester and Auto-Optimizer. Generates distinct archetype variants.
 """
 
-import copy
 import logging
 from typing import NamedTuple
 
@@ -126,9 +125,7 @@ def get_sideboard(pool, deck_stacked):
         used_count = deck_counts.get(name, 0)
         sb_count = total_count - used_count
         if sb_count > 0:
-            sb_card = copy.deepcopy(c)
-            sb_card["count"] = sb_count
-            sideboard.append(sb_card)
+            sideboard.append({**c, "count": sb_count})
     return sideboard
 
 

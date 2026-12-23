@@ -7,7 +7,6 @@ card_logic re-exports the advisor modules, and the advisor modules need these
 helpers, so keeping them here breaks the import cycle.
 """
 
-import copy
 import re
 from src import constants
 
@@ -89,13 +88,17 @@ def get_functional_cmc(card: dict) -> int:
 
 
 def stack_cards(cards):
-    """Consolidates duplicates for UI display."""
+    """One entry per card name, with "count" saying how many copies there are.
+
+    Entries are shallow copies: "count" is theirs to change, but nested values
+    such as "deck_colors" are shared with the input and must not be edited."""
     stacked = {}
     for c in cards:
         name = c.get(constants.DATA_FIELD_NAME, "Unknown")
         if name not in stacked:
-            stacked[name] = copy.deepcopy(c)
-            stacked[name]["count"] = 1
+            # A deep copy would also copy every archetype's statistics, which
+            # made up most of the time the advisor took to score a pack.
+            stacked[name] = {**c, "count": 1}
         else:
             stacked[name]["count"] += 1
     return list(stacked.values())
