@@ -241,6 +241,14 @@ def main():
         finally:
             root.destroy()
     if args.version or args.smoke_ui:
+        if getattr(sys, "frozen", False):
+            from importlib.util import find_spec
+
+            # Fail the release smoke check if the unused vulnerable modules
+            # ever make their way back into the packaged application.
+            for module in ("PIL.ImageMath", "PIL._imagingmath"):
+                if find_spec(module) is not None:
+                    raise RuntimeError(f"Unexpected module in release bundle: {module}")
         print(f"MTGA Draft Tool v{constants.APPLICATION_VERSION}")
         sys.exit(0)
 

@@ -19,16 +19,22 @@ on:
 permissions:
   contents: read
 
+# Do not let two releases for the same branch race to publish a tag. GitHub
+# retains only the latest pending run while a release is in progress.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   tests:
     name: Full release tests
     uses: ./.github/workflows/ci.yml
     with:
       full_matrix: true
-      macos_runner: ${{ inputs.local_macos && '["self-hosted", "macOS", "ARM64", "mtga-release"]' || '["macos-15"]' }}
+      macos_runner: ${{ ((github.event_name == 'push' && vars.MTGA_RELEASE_MACOS_RUNNER != 'hosted') || (github.event_name == 'workflow_dispatch' && inputs.local_macos)) && '["self-hosted", "macOS", "ARM64", "mtga-release"]' || '["macos-15"]' }}
 
   build-macos:
-    runs-on: ${{ fromJSON(inputs.local_macos && '["self-hosted", "macOS", "ARM64", "mtga-release"]' || '["macos-15"]') }}
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && vars.MTGA_RELEASE_MACOS_RUNNER != 'hosted') || (github.event_name == 'workflow_dispatch' && inputs.local_macos)) && '["self-hosted", "macOS", "ARM64", "mtga-release"]' || '["macos-15"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Select preinstalled Python on local macOS runner
@@ -149,16 +155,33 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Check whether this version can be published
+        id: version
+        shell: bash
+        run: |
+          tag=$(python -c "import re; ver = float(re.search(r'APPLICATION_VERSION\s*=\s*[^0-9]*([0-9.]+)', open('src/constants.py').read()).group(1)); print(f'MTGA_Draft_Tool_V{round(ver * 100):04d}')")
+          # Query the tag and its peeled commit (for annotated tags). Any
+          # transport/authentication error must fail rather than allow an overwrite.
+          refs=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
+          existing=$(printf '%s\n' "$refs" | awk -v tag="refs/tags/$tag" '$2 == tag {direct=$1} $2 == tag "^{}" {peeled=$1} END {print (peeled ? peeled : direct)}')
+          if [[ -n "$existing" && "$existing" != "$GITHUB_SHA" ]]; then
+            echo "::notice::$tag already points to $existing; build validated, no publication without a version bump."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Download all artifacts
+        if: steps.version.outputs.publish == 'true'
         uses: actions/download-artifact@v4
         with:
           path: release_assets
           merge-multiple: true
       - name: Generate Release Body
+        if: steps.version.outputs.publish == 'true'
         id: prep_release
         run: |
           python -c "
-          import os, re
+          import hashlib, os, re
 
           # Parse version to generate Tag Name
           with open('src/constants.py', 'r', encoding='utf-8') as f:
@@ -175,18 +198,22 @@ jobs:
           match = re.search(r'(===================== RELEASE NOTES .*? =====================\n.*?)(?=\n===================== RELEASE NOTES|$)', content, re.DOTALL)
           notes = match.group(1).strip() if match else ''
 
-          def get_hash(name):
-              p = os.path.join('release_assets', name)
-              return open(p).read().strip() if os.path.exists(p) else 'N/A'
-              
-          win_hash = get_hash('windows_hash.txt')
-          mac_hash = get_hash('mac_hash.txt')
-          linux_hash = get_hash('linux_hash.txt')
+          def verify(asset_name, hash_name):
+              p = os.path.join('release_assets', hash_name)
+              expected = open(p).read().strip()
+              with open(os.path.join('release_assets', asset_name), 'rb') as f:
+                  actual = hashlib.file_digest(f, 'sha256').hexdigest()
+              if expected != actual:
+                  raise ValueError(f'Checksum mismatch: {asset_name}')
+              return actual
 
-          files = os.listdir('release_assets')
-          exe_name = next((f for f in files if f.endswith('.exe')), 'MTGA_Draft_Tool.exe')
-          mac_name = next((f for f in files if f.endswith('.zip')), 'MTGA_Draft_Tool_macOS.zip')
-          lin_name = next((f for f in files if f.endswith('.tar.gz')), 'MTGA_Draft_Tool_Linux.tar.gz')
+          ver_code = int(round(ver_float * 100))
+          exe_name = f'MTGA_Draft_Tool_V{ver_code:04d}.exe'
+          mac_name = f'MTGA_Draft_Tool_macOS_{ver_code:04d}.zip'
+          lin_name = f'MTGA_Draft_Tool_Linux_{ver_code:04d}.tar.gz'
+          win_hash = verify(exe_name, 'windows_hash.txt')
+          mac_hash = verify(mac_name, 'mac_hash.txt')
+          linux_hash = verify(lin_name, 'linux_hash.txt')
 
           body = f'''{notes}
 
@@ -222,6 +249,7 @@ jobs:
               f.write(body)
           "
       - name: Publish Release
+        if: steps.version.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.prep_release.outputs.tag_name }}

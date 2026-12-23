@@ -2,7 +2,7 @@
 
 Magic: The Gathering Arena draft tool that utilizes 17Lands data.
 
-**Version 4.37.** Auto-Optimize now checks up to 25 swaps and takes the one that improves deck Power most. Suggest Deck keeps Safe Core in score order. Fetch lands need a legal target in the mana simulator, and Mini Mode remembers your tier sort between picks. See the [release notes](release_notes.txt).
+**Version 4.38.** Auto-Optimize keeps improving your deck in one press. The mana simulator accounts for tapped lands, Mini Mode preserves pick highlights, and advisor refreshes do less work. See the [release notes](release_notes.txt).
 
 **This application will automatically support new sets as soon as the sets are released on Arena _and_ the data is available on the [17Lands card ratings](https://www.17lands.com/card_ratings) page.**
 
@@ -269,15 +269,19 @@ Before releasing, run **Build & Publish Release** on the release branch with
 **publish disabled** (the default). This runs all nine Python combinations,
 JavaScript tests, dependency audits, and builds and smoke-tests the three platform
 packages without publishing. The same checks gate automatic publication after
-merging to `main` or `master`. If GitHub-hosted macOS runners are unavailable,
-use the workflow's `local_macos` option with a registered macOS ARM64 runner
-labeled `mtga-release` and preinstalled Python 3.12, 3.13 and 3.14 in the runner
-tool cache. To recover publication after merge, dispatch the workflow on the
-merged branch with both `local_macos` and `publish` enabled.
+merging to `main` or `master`. Automatic releases use the registered macOS ARM64
+runner labeled `mtga-release` with preinstalled Python 3.12, 3.13 and 3.14 in the
+runner tool cache; set the repository Actions variable
+`MTGA_RELEASE_MACOS_RUNNER=hosted` to opt back into GitHub-hosted macOS.
+For manual dispatches, choose `local_macos` to use the registered runner or leave
+it unchecked to use GitHub-hosted macOS. To recover publication after merge,
+dispatch the workflow on the merged branch with `publish` enabled.
 
 ### Automated Releases & Version Management
 
-GitHub Actions runs the release workflow on pushes to `main` or `master`. It derives the tag from `APPLICATION_VERSION` in `src/constants.py`, uses the top entry in `release_notes.txt` for the release body, and publishes the macOS, Linux, and Windows packages with their SHA-256 hashes.
+GitHub Actions runs the release workflow on pushes to `main` or `master`. It derives the tag from `APPLICATION_VERSION` in `src/constants.py`, uses the top entry in `release_notes.txt` for the release body, and publishes the macOS, Linux, and Windows packages with their SHA-256 hashes. A version already published for another commit is not overwritten: the builds and tests still run, but publishing waits for a version bump. A retry for the same tagged commit can finish an interrupted release.
+
+The Python dependency audit remains blocking. Pillow 13.0.0 has an upstream [ImageMath advisory](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) with no patched release as of December 23, 2026. The app does not use the affected operators; PyInstaller explicitly excludes both modules and a frozen-executable check verifies their absence. CI temporarily ignores only CVE-2026-137940 for exactly Pillow 13.0.0 until January 15, 2027 UTC. Upgrade Pillow and remove the exception as soon as a fixed release is available. All other advisories remain blocking.
 
 **The Workflow:**
 
