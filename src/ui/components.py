@@ -643,76 +643,72 @@ class ModernTreeview(ttk.Treeview):
         self._setup_column_drag()
 
         self._pulse_step = 0
-        self._last_picked_items = set()
-        self._animate_picked_row()
+        self._pulse_job = None
+
+    def insert(self, parent, index, iid=None, **kw):
+        item = super().insert(parent, index, iid, **kw)
+        if "picked" in (kw.get("tags") or ()):
+            self._start_pulse()
+        return item
+
+    def _start_pulse(self):
+        """Play the picked-row highlight from its first frame."""
+        if self._pulse_job is not None:
+            self.after_cancel(self._pulse_job)
+        self._pulse_step = 0
+        self._pulse_job = self.after(65, self._animate_picked_row)
 
     def _animate_picked_row(self):
+        self._pulse_job = None
         if not self.winfo_exists():
             return
 
-        current_picked = set(
-            item
-            for item in self.get_children("")
-            if "picked" in self.item(item, "tags")
+        # Sequence for ~1 second (15 frames @ 65ms)
+        bg_colors = [
+            "#14532d",
+            "#166534",
+            "#15803d",
+            "#16a34a",
+            "#22c55e",
+            "#4ade80",
+            "#22c55e",
+            "#16a34a",
+            "#15803d",
+            "#166534",
+            "#15803d",
+            "#15803d",
+            "#15803d",
+            "#15803d",
+            "#15803d",
+        ]
+        fg_colors = [
+            "#f8fafc",
+            "#f8fafc",
+            "#f8fafc",
+            "#f8fafc",
+            "#0f172a",
+            "#0f172a",
+            "#0f172a",
+            "#f8fafc",
+            "#f8fafc",
+            "#f8fafc",
+            "#ffffff",
+            "#ffffff",
+            "#ffffff",
+            "#ffffff",
+            "#ffffff",
+        ]
+
+        idx = self._pulse_step
+        self.tag_configure(
+            "picked", background=bg_colors[idx], foreground=fg_colors[idx]
         )
+        self._pulse_step += 1
 
-        # Reset animation if new items are picked (e.g. data refreshed)
-        if current_picked != self._last_picked_items:
-            self._pulse_step = 0
-            self._last_picked_items = current_picked
-
-        if current_picked:
-            # Sequence for ~1 second (15 frames @ 65ms)
-            bg_colors = [
-                "#14532d",
-                "#166534",
-                "#15803d",
-                "#16a34a",
-                "#22c55e",
-                "#4ade80",
-                "#22c55e",
-                "#16a34a",
-                "#15803d",
-                "#166534",
-                "#15803d",
-                "#15803d",
-                "#15803d",
-                "#15803d",
-                "#15803d",
-            ]
-            fg_colors = [
-                "#f8fafc",
-                "#f8fafc",
-                "#f8fafc",
-                "#f8fafc",
-                "#0f172a",
-                "#0f172a",
-                "#0f172a",
-                "#f8fafc",
-                "#f8fafc",
-                "#f8fafc",
-                "#ffffff",
-                "#ffffff",
-                "#ffffff",
-                "#ffffff",
-                "#ffffff",
-            ]
-
-            if self._pulse_step < len(bg_colors):
-                idx = self._pulse_step
-                self.tag_configure(
-                    "picked", background=bg_colors[idx], foreground=fg_colors[idx]
-                )
-                self._pulse_step += 1
-            else:
-                # Settle on final solid color after animation ends
-                self.tag_configure("picked", background="#15803d", foreground="#ffffff")
-        else:
-            self._pulse_step = 0
-            self.tag_configure("picked", background="#15803d", foreground="#ffffff")
-
-        # Loop roughly at 15 FPS
-        self.after(65, self._animate_picked_row)
+        # Loop roughly at 15 FPS. The last frame is the row's normal color, so
+        # stop there: a timer left running in every table keeps the CPU busy.
+        if self._pulse_step < len(bg_colors):
+            self._pulse_job = self.after(65, self._animate_picked_row)
 
     def _get_sort_group(self, view_id):
         """Links shared tables (e.g. Main Pack and Mini Pack) so they inherit sorting from each other."""
