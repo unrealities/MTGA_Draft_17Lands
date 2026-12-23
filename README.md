@@ -120,7 +120,7 @@ Access Settings via `File -> Preferences...`
 - **UI Scale:** Increase or decrease the application text and image sizes globally (from 40% up to 250%). Perfect for smaller laptop displays or massive 4k monitors.
 - **Highlight Row by Mana Cost:** Colors the background of table rows based on the card's color identity.
 - **Auto-Switch Deck Filter to Best Colors:** When the filter is set to "Auto", the app tracks your picks and will automatically switch to displaying data for your confirmed color pair once your lane is identified.
-- **Enable Draft Log Creation:** Records the draft step-by-step in a readable log file within the `./Logs` folder.
+- **Enable Draft Log Creation:** Records the draft step-by-step in a readable log file within the `./Logs` folder. Your account inventory (currency and cosmetics) is left out.
 - **Show Draft Advisor:** Turn off to hide the Advisor panel and the Mini Mode Advisor tab and skip the advisor's work on each pick. The Value column and the ⭐ pack markers come from the advisor, so they go blank too.
 
 ---

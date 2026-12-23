@@ -106,6 +106,7 @@ Bot drafts use a completely different internal module name (`BotDraft`).
   }
   ```
 - **Logic:** Crucial step is converting the 0-indexed Pack/Pick to 1-indexed for the internal UI state.
+- **Draft log:** Arena attaches the whole account inventory to these messages (`DTO_InventoryInfo`) and to event-join replies (`InventoryInfo`). `strip_inventory` removes both keys before the line is saved to `Logs/`.
 
 ---
 
