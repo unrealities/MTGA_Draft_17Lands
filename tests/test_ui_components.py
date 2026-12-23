@@ -697,3 +697,103 @@ class TestThemeChangeGate:
             Theme.apply(root, "Dark")
             root.update()
             rebuild.assert_called_once()
+
+
+class TestAdvisorPanelRows:
+    @pytest.fixture
+    def root(self):
+        root = tkinter.Tk()
+        Theme.apply(root, "Dark")
+        yield root
+        root.destroy()
+
+    @staticmethod
+    def _rec(name, **kw):
+        from src.advisor.schema import Recommendation
+
+        fields = dict(contextual_score=50.0, z_score=0.0, wheel_chance=0.0, reasoning=[])
+        return Recommendation(card_name=name, **{**fields, **kw})
+
+    @staticmethod
+    def _visible_texts(widget):
+        """Texts of the packed labels, top to bottom."""
+        texts = []
+        for child in widget.pack_slaves():
+            if child.winfo_class() == "TLabel":
+                texts.append(str(child.cget("text")))
+            texts.extend(TestAdvisorPanelRows._visible_texts(child))
+        return texts
+
+    def _panel(self, root, **kw):
+        from src.ui.advisor_view import AdvisorPanel
+
+        panel = AdvisorPanel(root, Configuration(), collapsible=False, **kw)
+        panel.pack()
+        return panel
+
+    def test_refresh_keeps_the_widgets_and_shows_the_new_cards(self, root):
+        panel = self._panel(root)
+        panel.update_recommendations([self._rec("Bear"), self._rec("Elf")])
+        before = panel.container.winfo_children()
+
+        panel.update_recommendations(
+            [self._rec("Wolf", contextual_score=71.0, reasoning=["Fits"]), self._rec("Elf")]
+        )
+
+        assert panel.container.winfo_children() == before
+        assert self._visible_texts(panel.container) == [
+            "71", " | ", "WOLF", "Fits",
+            "50", " | ", "ELF", "Tactically superior for your pool",
+        ]
+
+    def test_row_count_follows_the_recommendations(self, root):
+        panel = self._panel(root)
+        cards = [self._rec(n) for n in ("Bear", "Elf", "Wolf", "Ox")]
+
+        def names():
+            return self._visible_texts(panel.container)[2::4]
+
+        panel.update_recommendations(cards)
+        assert names() == ["BEAR", "ELF", "WOLF"]
+        panel.update_recommendations(cards[:1])
+        assert names() == ["BEAR"]
+        panel.update_recommendations([])
+        assert self._visible_texts(panel.container) == ["Calculating tactical scores..."]
+        panel.update_recommendations(cards[1:])
+        assert names() == ["ELF", "WOLF", "OX"]
+
+    def test_elite_colors_do_not_stay_on_a_reused_row(self, root):
+        panel = self._panel(root)
+        panel.update_recommendations([self._rec("Bear")])
+        name = panel._rows[0]._lbl_name
+        normal = (str(name.cget("foreground")), str(name.cget("font")))
+
+        panel.update_recommendations([self._rec("Dragon", is_elite=True)])
+        assert (str(name.cget("foreground")), str(name.cget("font"))) != normal
+        panel.update_recommendations([self._rec("Bear")])
+        assert (str(name.cget("foreground")), str(name.cget("font"))) == normal
+
+    def test_click_reports_the_card_the_row_shows_now(self, root):
+        clicked = MagicMock()
+        panel = self._panel(root, on_click_callback=clicked)
+        panel.update_recommendations([self._rec("Bear")])
+        panel.update_recommendations([self._rec("Elf")])
+        root.update()
+
+        frame = panel._rows[0].frame
+        frame.event_generate("<Button-1>")
+
+        clicked.assert_called_once_with("Elf", frame)
+
+    def test_tooltip_closes_when_its_row_shows_another_card(self, root):
+        from src.ui.components import CardToolTip
+
+        panel = self._panel(root)
+        panel.update_recommendations([self._rec("Bear")])
+        CardToolTip.create(panel._rows[0].frame, {"name": "Bear"}, False, 1.0)
+        tooltip = CardToolTip._active_tooltip
+        assert tooltip.winfo_exists()
+
+        panel.update_recommendations([self._rec("Elf")])
+
+        assert not tooltip.winfo_exists()
