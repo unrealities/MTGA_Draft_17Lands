@@ -78,7 +78,7 @@ interface Recommendation {
   contextual_score: number // Primary sort key (about 0-100; value to the deck can take it below 0)
   z_score: number // Statistical advantage vs pack average
   wheel_chance: number // 0.0 to 100.0 (Polynomial probability)
-  reasoning: string[] // Array of human-readable factors (e.g. ["Critical: Needs Removal"])
+  reasoning: string[] // Array of human-readable factors (e.g. ["Better for the deck (+6.2)"])
   is_elite: boolean // True if card is a game-warping Bomb
   tags: string[] // Scryfall semantic tags
 }

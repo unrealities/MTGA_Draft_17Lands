@@ -8,7 +8,8 @@ toward) changed how often registered decks won, beyond the average rating of
 their spells. Like fit.py it controls for the set, the app's other deck
 features and the player's win rate and experience buckets.
 
-The rules, from _calculate_composition_bonus() in src/advisor/engine.py:
+The rules, from _calculate_composition_bonus() in src/advisor/engine.py, since
+removed:
 
 - Removal saturated: once the pool has more than 6 removal spells, removal
   is scored at 0.8x. Tested: is each removal spell past the sixth in a deck

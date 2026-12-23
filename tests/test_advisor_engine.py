@@ -79,9 +79,7 @@ def test_analyze_pool(mock_metrics):
 
     advisor = DraftAdvisor(mock_metrics, pool)
 
-    assert advisor.pool_metrics["early_plays"] == 15
-    assert advisor.pool_metrics["hard_removal_count"] == 1
-    assert advisor.pool_metrics["fixing_count"] == 1
+    assert advisor.pool_metrics == {"fixing_count": 1}
 
 
 def test_calculate_castability_v5(mock_metrics):
@@ -340,61 +338,27 @@ def test_evaluate_pack_counts_the_archetype_edge_once(mock_metrics):
     assert not any("WU" in r for r in recs["Plain"].reasoning)
 
 
-def test_composition_bonus_heuristics(mock_metrics):
-    advisor = DraftAdvisor(mock_metrics, [])
+def test_pool_needs_add_no_multiplier(mock_metrics):
+    """A pool short of creatures, removal, 2-drops and fixing scores each of them
+    as any other card of its rating, before value to the deck."""
 
-    # Setup pool metrics to trigger specific heuristic thresholds
-    advisor.pool_metrics = {
-        "creature_count": 5,
-        "fixing_count": 0,
-        "off_color_playables": 2,
-        "hard_removal_count": 1,
-        "early_plays": 2,
-    }
-    advisor.TOTAL_PICKS = 45
-    advisor.pool = [1] * 20  # Simulate mid-draft (Pick 20)
+    def card(name, **fields):
+        return {"name": name, "cmc": 4, "mana_cost": "{3}{W}", "colors": ["W"], "types": ["Sorcery"],
+                "deck_colors": {"All Decks": {"gihwr": 55.0}}, **fields}
 
-    # 1. An expensive card is judged like any other, however many the pool has
-    assert advisor._calculate_composition_bonus(
-        {"cmc": 6, "types": ["Sorcery"]}, pack=2
-    ) == (1.0, "")
+    pack = [
+        card("Plain"),
+        card("Creature", types=["Creature"]),
+        card("Removal", tags=["removal"]),
+        card("Two-Drop", cmc=2, mana_cost="{1}{W}", types=["Creature"]),
+        card("Fixing", tags=["fixing_ramp"]),
+    ]
+    advisor = DraftAdvisor(mock_metrics, [card(f"Spell {i}") for i in range(20)])
+    advisor.DECK_VALUE_WEIGHT = 0.0
+    recs = advisor.evaluate_pack(pack, 6, 2)
 
-    # 2. Creature Quota Bonus
-    mult, reason = advisor._calculate_composition_bonus(
-        {"cmc": 3, "types": ["Creature"]}, pack=2
-    )
-    assert mult == 1.25
-    assert "Critical: Needs Creatures" in reason
-
-    # 3. Fixing Hunger (Because off_color_playables > fixing_count)
-    mult, reason = advisor._calculate_composition_bonus({"types": ["Land"]}, pack=2)
-    assert mult == 1.4
-    assert "Critical: Needs Fixing" in reason
-
-    # 4. Removal Hunger
-    mult, reason = advisor._calculate_composition_bonus({"tags": ["removal"]}, pack=2)
-    assert mult == 1.3
-    assert "Critical: Needs Removal" in reason
-
-    # 5. Removal past the need is judged like any other card, however much the pool has
-    advisor.pool_metrics["hard_removal_count"] = 7
-    assert advisor._calculate_composition_bonus(
-        {"cmc": 3, "types": ["Instant"], "tags": ["removal"]}, pack=2
-    ) == (1.0, "")
-
-
-@pytest.mark.parametrize("pack", [1, 2, 3])
-def test_fixing_gets_no_bonus_without_a_need(mock_metrics, pack):
-    """Only 'Critical: Needs Fixing' raises a fixing card's score."""
-    advisor = DraftAdvisor(mock_metrics, [])
-    advisor.pool_metrics = {
-        "fixing_count": 3,
-        "off_color_playables": 1,
-    }
-
-    assert advisor._calculate_composition_bonus(
-        {"types": ["Land"], "colors": ["W", "U"]}, pack=pack
-    ) == (1.0, "")
+    assert len({r.contextual_score for r in recs}) == 1
+    assert not any("Needs" in reason for r in recs for reason in r.reasoning)
 
 
 def test_pack_one_has_no_off_color_penalty(mock_metrics):
