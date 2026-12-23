@@ -106,7 +106,7 @@ Users can click a single button to perfectly balance their lands using Pro-Tour 
 - **Pip Volume Calculation:** Counts the exact number of specific colored mana symbols.
 - **Universal Fixer Detection:** Explicitly identifies Treasure-makers, Fetchlands, and "Any Color" dorks.
 - **Hybrid Mana Resolution:** Pays hybrid mana (e.g., `{W/U}`) with a color the deck already plays; `{2/U}` and `{U/P}` never force a color. Castability, splash checks, mana allocation, deck labels and the color requirements shown in the deck stats share these rules; see [hybrid-mana.md](hybrid-mana.md).
-- **Allocation (4.33):** Auto Lands uses the pip-based mana allocation rule directly, without simulating land permutations. It fills `max(0, 40 − spell copies)` land slots, retains nonbasics that fit, moves trimmed nonbasic copies to the sideboard, and replaces the basics. Custom Deck and Sealed Studio share the rule: `Deck.auto_lands` in `src/deck.py`. Custom Deck applies the lands at once and simulates the result in the background.
+- **Allocation (4.33):** Auto Lands uses the pip-based mana allocation rule directly, without simulating land permutations. It fills `max(0, 40 − spell copies)` land slots, retains nonbasics that fit, moves trimmed nonbasic copies to the sideboard, and replaces the basics. Custom Deck and Sealed Studio share the rule: `Deck.auto_lands` in `src/deck.py`. For a build imported from Suggest Deck, hybrid mana is paid with the build's colors, as in its color requirements. Custom Deck applies the lands at once and simulates the result in the background.
 - **Splash Starvation Protection:** Strictly caps basic land allocations for splash colors to prevent main-color starvation.
 
 ### B. Monte Carlo Simulation

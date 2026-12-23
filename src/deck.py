@@ -13,7 +13,7 @@ sideboard. Snow-covered basics and Wastes are cards of the pool like any other.
 
 from collections import Counter
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Dict, Iterable, Mapping, Tuple
+from typing import TYPE_CHECKING, Dict, Iterable, List, Mapping, Tuple
 
 from src import constants
 from src.advisor.mana_base import calculate_dynamic_mana_base, get_strict_colors
@@ -161,6 +161,12 @@ class Deck:
         """The main deck's nonland cards."""
         return tuple(c for c in self.main if "Land" not in c.get("types", []))
 
+    @property
+    def _preferred_colors(self) -> List[str]:
+        """The colors an imported build pays hybrid mana with."""
+        colors = self.build_context.colors if self.build_context else ()
+        return [c for c in colors if c in constants.CARD_COLORS]
+
     def _with_sides(self, main, sideboard) -> "Deck":
         """This deck with new sides. Changed spells drop the scoring inputs."""
         deck = replace(self, main=main, sideboard=sideboard)
@@ -217,9 +223,7 @@ class Deck:
                         creature_types[name] += card["count"]
         return DeckStats(
             metrics=get_deck_metrics(self.main),
-            color_pips=mana_color_demand(
-                self.spells, self.build_context.colors if self.build_context else ()
-            ),
+            color_pips=mana_color_demand(self.spells, self._preferred_colors),
             tags=dict(tags),
             creature_types=dict(creature_types),
         )
@@ -252,7 +256,9 @@ class Deck:
         basics = calculate_dynamic_mana_base(
             spells,
             nonbasics,
-            get_strict_colors(spells) or list(constants.CARD_COLORS),
+            self._preferred_colors
+            or get_strict_colors(spells)
+            or list(constants.CARD_COLORS),
             forced_count=slots - _copies(nonbasics),
         )
         for basic in basics:
