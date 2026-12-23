@@ -40,22 +40,28 @@ def test_payable_hybrid_gets_same_lane_treatment(metrics, cost, colors, plain_co
     assert recs["Hybrid"].contextual_score == recs["Plain"].contextual_score
 
 
-@pytest.mark.parametrize("cost,on_lane", [
-    ("{2}{U/R}", False),
-    ("{2}{G/U}", True),   # payable hybrid is on-lane
-    ("{G/U}{B}", False),  # an on-lane hybrid cannot excuse a black pip
-    ("{U}{R}", False),
-    ("", False),          # no printed cost: judged by its colors
+@pytest.mark.parametrize("cost,off_color_pips", [
+    ("{2}{G/U}", 0),       # payable hybrid is on-lane
+    ("{2}{U/R}", 1),
+    ("{G/U}{B}", 1),       # an on-lane hybrid cannot excuse a black pip
+    ("", 1),               # no printed cost: the pip count is unknown, so one
+    ("{U}{R}", 2),         # genuine gold requires both colors
+    ("{U/R}{U/R}", 2),
 ])
-@pytest.mark.parametrize("fixing", [{}, {"U": 1, "R": 1, "B": 1}])
-def test_off_color_cards_get_one_multiplier_from_pack_two(metrics, cost, on_lane, fixing):
+@pytest.mark.parametrize("fixing_count", [0, 1, 2, 3])
+def test_off_color_pips_are_counted_per_symbol(metrics, cost, off_color_pips, fixing_count):
     advisor = DraftAdvisor(metrics, [])
     advisor.main_colors = ["W", "G"]
-    advisor.pool_metrics["fixing_count"] = sum(fixing.values())
+    advisor.pool_metrics["fixing_count"] = fixing_count
     colors = list({p for p in cost if p in "WUBRG"}) or ["U", "R"]
     card = spell("Splash", cost, colors)
+    if not off_color_pips:
+        expected = (1.0, "")
+    elif off_color_pips >= 2 and fixing_count < 2:
+        expected = (0.01, DraftAdvisor.DOUBLE_PIP_REASON)
+    else:
+        expected = (DraftAdvisor.OFF_COLOR_MULTIPLIER, "Off-Color")
     for pack in (2, 3):
-        expected = (1.0, "") if on_lane else (DraftAdvisor.OFF_COLOR_MULTIPLIER, "Off-Color")
         assert advisor._calculate_castability_v5(card, pack) == expected
 
 

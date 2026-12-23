@@ -51,6 +51,7 @@ class DraftAdvisor:
     # raised the simulated decks' win rate by 0.8 points (45 SEs) and left how
     # well picks match drafters' unchanged.
     DECK_VALUE_WEIGHT = 1.0
+    DOUBLE_PIP_REASON = "Uncastable (Double Pip)"
     # The last pick's values: the app refreshes advice more than once a pick.
     _deck_value_memo = (None, None, None)
 
@@ -216,8 +217,9 @@ class DraftAdvisor:
                         tags=card.get("tags", []),
                     )
                 )
-                # Deck value must not promote a basic land.
-                if not is_basic_land:
+                # Quick builds can change colors. They must not promote a
+                # basic land or undo the double-pip castability rule.
+                if not is_basic_land and cast_reason != self.DOUBLE_PIP_REASON:
                     deck_candidates.append(recommendations[-1])
             except Exception as e:
                 logger.warning(f"Advisor error: {e}")
@@ -420,12 +422,17 @@ class DraftAdvisor:
         return 1.0, ""
 
     def _calculate_castability_v5(self, card: Dict, pack: int) -> Tuple[float, str]:
+        off_color = off_color_requirements(card, self.main_colors[:2])
         # Pack 1 has no off-color penalty: the lane is still forming.
-        if pack == 1 or not off_color_requirements(card, self.main_colors[:2]):
+        if pack == 1 or not off_color:
             return 1.0, ""
-        # From pack 2, one multiplier for every off-color card. With deck value
-        # in the score, it drafts decks at least as good as the splash, fixing
-        # and double-pip rules it replaced (19 sets, 500 drafts each).
+        # Without a printed cost the pip count is unknown; keep the one-pip guess.
+        pips = len(off_color) if card.get("mana_cost") else 1
+        if pips >= 2 and self.pool_metrics["fixing_count"] < 2:
+            return 0.01, self.DOUBLE_PIP_REASON
+        # One multiplier for every other off-color card. With deck value in the
+        # score, simulated drafts end with decks about as good as under the
+        # splash and fixing rules it replaced (19 sets, 500 drafts each).
         return self.OFF_COLOR_MULTIPLIER, "Off-Color"
 
     def _wheel_chance(

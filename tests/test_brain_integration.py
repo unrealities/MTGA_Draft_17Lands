@@ -186,15 +186,20 @@ class TestBrainIntegration:
                 score = float(vals[1])
                 scores[name] = score
 
+        # --- VERIFICATION 1: Double Pip Penalty ---
         assert app.orchestrator.scanner.taken_cards == pool
-        # --- Off-color discipline from pack 2 ---
-        # We are Green. Red and black are both off-color, so both cards get the
-        # same multiplier whatever their pips (DraftAdvisor.OFF_COLOR_MULTIPLIER)
-        # and the on-color Green Hulk stays above them.
+        # "Red Bomb Double Pip" has 68% GIHWR (Highest in pack).
+        # But we are Green/Black, and it costs {2}{R}{R}.
+        # Score should be strictly penalized by the Pack 2 Discipline logic.
         assert "Red Bomb Double Pip" in scores
+        assert scores["Red Bomb Double Pip"] < 20.0
+
+        # --- VERIFICATION 2: Single Pip Splash ---
+        # "Black Removal Single Pip" is {1}{B}. 58% WR.
+        # Because we drafted a Golgari Guildgate, the engine recognizes we have fixing
+        # It should rank above the double-pip spell.
         assert "Black Removal Single Pip" in scores
-        assert scores["Red Bomb Double Pip"] > scores["Black Removal Single Pip"]
-        assert scores["Green Hulk"] > scores["Black Removal Single Pip"]
+        assert scores["Black Removal Single Pip"] > scores["Red Bomb Double Pip"]
 
     def test_wheel_greed_logic(self, env):
         app, log, root = env["app"], env["log"], env["root"]

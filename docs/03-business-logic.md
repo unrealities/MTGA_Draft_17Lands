@@ -36,22 +36,33 @@ castable in the detected lane still influence scores. The larger `1.3x`
 on-lane bonus for a short Pack 3 pool is removed.
 
 From Pack 2 onward, the top two lane colors define off-color requirements.
-Every off-color card receives `0.3x` ("Off-Color"), whatever its pips or the
-pool's fixing. Hybrid requirements are checked per symbol, as described in
+Off-color cards receive `0.3x` ("Off-Color"), with one exception: a card with
+two or more off-color pips, when the pool has fewer than two fixing cards,
+receives `0.01x` ("Uncastable (Double Pip)") and no value to the deck
+(section 9). A card without a printed cost counts as one pip. Hybrid
+requirements are checked per symbol, as described in
 [hybrid-mana.md](hybrid-mana.md).
 
-Through 4.36 this was a set of rules: `0.05x` in Pack 2 and `0.01x` in Pack 3,
-`0.01x` and no deck value for double pips without fixing, and `0.3x`–`0.45x`
+The `0.3x` replaces `0.05x` in Pack 2, `0.01x` in Pack 3 and the `0.3x`–`0.45x`
 splash allowances for bombs, premium removal and cards with specific fixing.
-Value to the deck (section 9) prices splashes itself. Against 4.36, on 500
-fresh drafts in each of 19 sets, one multiplier drafts decks as good by the
-deck score (+0.011 win-rate points, SE 0.006) and slightly better by a judge
-that also counts creatures and removal (+0.028, SE 0.008), with no set worse
-on both and rank regret unchanged within noise (+1.3 SE). Keeping only the
-double-pip rule reads +0.002 and +0.003. Without it, a double-pip off-color
-card with fewer than two fixing cards tops 0.33% of drafters' packs from
-Pack 2, up from 0.02%. The multiplier is tested only with value to the deck:
-without it, an off-color bomb in Pack 2 or 3 is marked down less than before.
+Value to the deck prices splashes itself. The double-pip rule is unchanged
+from 4.36.
+
+**Evidence:** both advisors drafted 500 fresh drafts in each of 19 sets, and
+the decks were graded on ratings from other games. Against 4.36, these rules
+changed the average deck by +0.002 win-rate points (SE 0.006) on the deck score
+and +0.003 (SE 0.007) on a judge that also counts creatures and removal: no
+measurable difference. Rank regret did not change measurably (+0.8 SE). Every
+set passed the study's per-set check, which fails a set only when both judges'
+95% upper bounds are below −0.05 points. That does not mean every set improved:
+the deck score's estimate was below zero in 10 of the 19 sets.
+
+Dropping the double-pip rule as well read slightly higher (+0.011 and +0.028),
+but an unfixed double-pip card then topped 0.33% of drafters' packs from
+Pack 2, against 0.02% with the rule and in 4.36. The rule stays, to keep
+hard-to-cast cards off the top of live advice. The `0.3x` is tested only with
+value to the deck: without it, an off-color bomb in Pack 2 or 3 is marked down
+less than before.
 
 ---
 
@@ -99,8 +110,8 @@ The score also asks how much each card would add to the deck the pool can make.
 
 - **Deck value:** V(pool) is the deck score (section 10C) of the best of Suggest Deck's quick builds for the pool. These are the consistency, curve and greedy builds for each leading color pair, plus the soup build. Splash colors are priced as Suggest Deck prices them. A card's value to the deck is V(pool + card) − V(pool).
 - **Early picks:** Until the pool is full, it is padded with stand-in cards so the builds always have about 23 spells to choose from. There are `round(23 × (41 − cards taken) / 42)` of them: 22 at the first pick, none at the last. Each is a colorless 3-mana creature rated at the set's average GIH WR. Early on, a card adds value when it beats an average card and fits the pool's colors; the padding fades out as real cards replace it.
-- **Blend.** Basic lands keep their original scores. For the remaining distinct cards, multiply each deck value's z-score by the standard deviation of the original scores (weight `1.0`). If all scores are tied, use a scale of one point. Cards without a value keep their scores. Equal deck values leave the order unchanged. Moves of at least five points appear in the card's reasons, for example **Better for the deck (+7.4)**. Scores can drop below zero.
-- The experiments below measured the original blend, before 4.36 excluded basic lands.
+- **Blend.** Basic lands and spells marked **Uncastable (Double Pip)** keep their original scores. For the remaining distinct cards, multiply each deck value's z-score by the standard deviation of the original scores (weight `1.0`). If all scores are tied, use a scale of one point. Cards without a value keep their scores. Equal deck values leave the order unchanged. Moves of at least five points appear in the card's reasons, for example **Better for the deck (+7.4)**. Scores can drop below zero.
+- The experiments below measured the original blend before the 4.36 exclusions for basic lands and uncastable spells.
 - **Evidence:** 17Lands ratings were split by draft into two halves. With and without this term, the advisor drafted 500 fresh drafts per set in 19 sets on one half, and the other half judged its decks (run 46734820138). Weight 1 raised the simulated decks' win rate by 0.80 points (45 standard errors), positive in every set. Rerun on 4.35, with the helper as released, every draft's result repeated (run 47402320882). Rank regret, which measures how far below the advisor's top card the drafters' own picks fell, did not get worse (−1.2 SEs). The deck score values nonbasic lands at zero in a deck of two colors or fewer, and the term drafts about one fewer land card per draft. Priced by their 17Lands draw effect against the basics they replace (run 46782062870), the lands its decks give up cost 0.27 points, so the gain net of lands is 0.53 points (24 SEs). A land term in deck value is the planned follow-up.
 - **Cost.** About 0.25 s per pick on average (0.6 s at the 95th percentile). A refresh can reuse the last calculation when the metrics object, pool and pack are unchanged. A change to a copy count or a card's ratings invalidates the calculation.
 
