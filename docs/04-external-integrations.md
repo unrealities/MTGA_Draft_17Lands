@@ -8,6 +8,16 @@ The application relies entirely on 17Lands for win-rate data.
 
 Dominaria's [Scryfall set record](https://api.scryfall.com/sets/dom) uses `dar` for `arena_code` and `dom` for `code`. The scanner preserves the raw Arena event name and maps an exact `DAR` section to `DOM` for dataset selection. The same mapping applies to restored drafts, local unrated cards and searches in the set picker. 17Lands requests and dataset filenames use `DOM`.
 
+### Set list
+
+At startup, the app reuses a valid, nonempty `Temp/temp_set_list.json` for
+24 hours. To refresh it, the app reads the expansion list, start dates and
+formats from the 17Lands filters endpoint and completes the Scryfall set
+listing. If either fetch or parse fails after retries, the app keeps the old
+list and its timestamp so the next startup tries again. A successful refresh
+fills missing dates and formats while retaining custom set and bonus sheet
+mappings. Sets listed only on Scryfall remain available on release day.
+
 ### A. Card Ratings Endpoint
 
 - **URL:** `https://www.17lands.com/api/card_data`

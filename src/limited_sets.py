@@ -46,6 +46,14 @@ API_HEADERS = {
 }
 
 
+class _SetFilters(BaseModel):
+    """Fields required for a complete 17Lands set-list response."""
+
+    expansions: List[str] = Field(min_length=1)
+    start_dates: Dict[str, str] = Field(min_length=1)
+    formats_by_expansion: Dict[str, List[str]] = Field(min_length=1)
+
+
 class SetInfo(BaseModel):
     arena: List[str] = Field(default_factory=list)
     scryfall: List[str] = Field(default_factory=list)
@@ -115,31 +123,23 @@ class LimitedSets:
         self.sets_scryfall = SetDictionary()
         self.sets_17lands = SetDictionary()
         self.context = ssl.create_default_context(cafile=certifi.where())
-        self.latest_set = ""
 
     def retrieve_limited_sets(self) -> SetDictionary:
-        self.limited_sets = SetDictionary()
-        if self._is_cache_valid():
-            cached_sets, _ = self.read_sets_file()
-            if cached_sets.data:
-                logger.info("Using cached set list.")
-                self.limited_sets = cached_sets
-                self.__substitute_strings()
-                return self.limited_sets
-
-        logger.info(
-            "Cache expired, missing or unusable. Fetching new set list from network."
-        )
-        self.retrieve_17lands_sets()
-        self.retrieve_scryfall_sets()
-        self.__assemble_limited_sets()
-        self.__substitute_strings()
-        # Writing the file marks the list as fresh for a day, so after a failed
-        # fetch leave it alone and let the next start try again.
-        if self.sets_17lands.data and self.sets_scryfall.data:
-            self.write_sets_file(self.limited_sets)
+        self.limited_sets, _ = self.read_sets_file()
+        if self.limited_sets.data and self._is_cache_valid():
+            logger.info("Using cached set list.")
         else:
-            logger.warning("Set list fetch failed. Retrying on the next start.")
+            logger.info("Fetching new set list from network.")
+            self.retrieve_17lands_sets()
+            self.retrieve_scryfall_sets()
+            if self.sets_17lands.data and self.sets_scryfall.data:
+                self.limited_sets = self.__append_limited_sets(self.limited_sets)
+                self.write_sets_file(self.limited_sets)
+            else:
+                # Preserve both the cached list and its age for the next startup.
+                logger.warning("Set list fetch failed. Retrying on the next start.")
+
+        self.__substitute_strings()
         return self.limited_sets
 
     def _is_cache_valid(self) -> bool:
@@ -154,25 +154,23 @@ class LimitedSets:
 
     def retrieve_scryfall_sets(self, retries: int = 2, wait: int = 2) -> SetDictionary:
         self.sets_scryfall = SetDictionary()
-        url = "https://api.scryfall.com/sets"
 
         while retries:
             try:
-                req = urllib.request.Request(url, headers=API_HEADERS)
-                url_data = urllib.request.urlopen(
-                    req, context=self.context, timeout=5
-                ).read()
-                set_json_data = json.loads(url_data)
-                self.__process_scryfall_sets(set_json_data["data"])
-
-                while set_json_data["has_more"]:
-                    url = set_json_data["next_page"]
+                # Each attempt starts at page one with its own results.
+                sets = SetDictionary()
+                url = "https://api.scryfall.com/sets"
+                while True:
                     req = urllib.request.Request(url, headers=API_HEADERS)
                     url_data = urllib.request.urlopen(
                         req, context=self.context, timeout=5
                     ).read()
-                    set_json_data = json.loads(url_data)
-                    self.__process_scryfall_sets(set_json_data["data"])
+                    page = json.loads(url_data)
+                    self.__process_scryfall_sets(page["data"], sets)
+                    if not page["has_more"]:
+                        break
+                    url = page["next_page"]
+                self.sets_scryfall = sets
                 break
             except Exception as error:
                 logger.error(f"limited_sets.retrieve_scryfall_sets - {error}")
@@ -191,8 +189,8 @@ class LimitedSets:
                 url_data = urllib.request.urlopen(
                     req, context=self.context, timeout=5
                 ).read()
-                set_json_data = json.loads(url_data)
-                self.__process_17lands_sets(set_json_data)
+                filters = _SetFilters.model_validate_json(url_data)
+                self.sets_17lands = self.__process_17lands_sets(filters)
                 break
             except Exception as error:
                 logger.error(f"limited_sets.retrieve_17lands_sets - {error}")
@@ -233,105 +231,107 @@ class LimitedSets:
             logger.error(f"Failed to write sets file: {e}")
             return False
 
-    def __assemble_limited_sets(self) -> None:
-        read_sets, _ = self.read_sets_file()
-        if self.latest_set:
-            read_sets.latest_set = self.latest_set
-        if self.sets_17lands.data:
-            self.limited_sets = self.__append_limited_sets(read_sets)
-        else:
-            self.limited_sets = read_sets
-
     def __append_limited_sets(self, read_sets: SetDictionary) -> SetDictionary:
-        temp_dict = SetDictionary(version=LIMITED_SETS_VERSION)
+        temp_dict = SetDictionary(
+            version=LIMITED_SETS_VERSION, latest_set=self.sets_17lands.latest_set
+        )
         alchemy_sets = {}
+        matched_codes = set()
 
-        if self.sets_scryfall.data and self.sets_17lands.data:
-            set_codes_to_remove = []
-
-            for set_name, set_fields in self.sets_scryfall.data.items():
-                set_code = set_fields.seventeenlands[0]
-                if set_code in self.sets_17lands.data:
-                    if re.match(r"^Y\d{2}[A-Za-z]{3}$", set_code):
-                        alchemy_sets[set_name] = self.sets_17lands.data[set_code]
-                    else:
-                        temp_dict.data[set_name] = self.sets_17lands.data[set_code]
-                    set_codes_to_remove.append(set_code)
+        for set_name, set_fields in self.sets_scryfall.data.items():
+            set_code = set_fields.seventeenlands[0]
+            if set_code in self.sets_17lands.data:
+                if re.match(r"^Y\d{2}[A-Za-z]{3}$", set_code):
+                    alchemy_sets[set_name] = self.sets_17lands.data[set_code]
                 else:
-                    # Include Scryfall sets even if 17Lands doesn't have them yet
-                    # This allows users to download local Arena card data on Day 1
-                    # to view card text, tooltips, and sync Tier Lists!
-                    temp_dict.data[set_name] = set_fields
+                    temp_dict.data[set_name] = self.sets_17lands.data[set_code]
+                matched_codes.add(set_code)
+            else:
+                # Include Scryfall sets even if 17Lands doesn't have them yet
+                # This allows users to download local Arena card data on Day 1
+                # to view card text, tooltips, and sync Tier Lists!
+                temp_dict.data[set_name] = set_fields
 
-            for set_code, set_fields in self.sets_17lands.data.items():
-                if set_code not in set_codes_to_remove:
-                    if re.match(r"^Y\d{2}[A-Za-z]{3}$", set_code):
-                        alchemy_sets[set_code] = set_fields
-                    else:
-                        temp_dict.data[set_code] = set_fields
+        for set_code, set_fields in self.sets_17lands.data.items():
+            if set_code not in matched_codes:
+                if re.match(r"^Y\d{2}[A-Za-z]{3}$", set_code):
+                    alchemy_sets[set_code] = set_fields
+                else:
+                    temp_dict.data[set_code] = set_fields
 
-        temp_dict.data.update(read_sets.data)
+        # Keep hand-added sets and bonus sheet mappings. Older partial downloads
+        # and Day 1 entries may lack metadata that 17Lands now supplies.
+        for name, cached in read_sets.data.items():
+            temp_dict.data[name] = cached
+            if not cached.seventeenlands:
+                continue
+            fresh = self.sets_17lands.data.get(cached.seventeenlands[0])
+            if not fresh:
+                continue
+            # Older caches froze Cube's rolling date on the day of the download.
+            if (
+                cached.start_date in ("", START_DATE_DEFAULT)
+                or fresh.start_date == REPLACE_PHRASE_DATE_SHIFT
+            ):
+                cached.start_date = fresh.start_date
+            if not cached.formats:
+                cached.formats = fresh.formats
+            # read_sets_file guesses the first word when a code is missing.
+            if cached.set_code == name.split(" ")[0].upper():
+                cached.set_code = fresh.set_code
         temp_dict.data.update(alchemy_sets)
-        temp_dict.latest_set = str(read_sets.latest_set)  # Cast to str for tests
         return temp_dict
 
-    def __process_17lands_sets(self, data: dict):
-        try:
-            for card_set in data["expansions"]:
-                set_code = (
-                    card_set.replace(" ", "").upper()
+    @staticmethod
+    def __process_17lands_sets(filters: _SetFilters) -> SetDictionary:
+        # Let parsing errors reach the retry loop before publishing any entries.
+        sets = SetDictionary()
+        for card_set in filters.expansions:
+            set_code = (
+                card_set.replace(" ", "").upper()
+                if "Cube" in card_set
+                else card_set.split(" ")[0].upper()
+            )
+            info = SetInfo(
+                arena=[constants.SET_SELECTION_ALL],
+                seventeenlands=[card_set],
+                set_code=set_code,
+            )
+            if card_set in filters.start_dates:
+                info.start_date = (
+                    REPLACE_PHRASE_DATE_SHIFT
                     if "Cube" in card_set
-                    else card_set.split(" ")[0].upper()
+                    else filters.start_dates[card_set].split("T")[0]
                 )
+            if card_set in filters.formats_by_expansion:
+                formats = filters.formats_by_expansion[card_set]
+                info.formats = [
+                    x for x in formats if x in constants.LIMITED_TYPE_LIST
+                ] + [x for x in constants.LIMITED_TYPE_LIST if x not in formats]
+            sets.data[card_set] = info
+        if sets.data:
+            sets.latest_set = next(iter(sets.data.values())).set_code
+        return sets
 
-                self.sets_17lands.data[card_set] = SetInfo(
-                    arena=[constants.SET_SELECTION_ALL],
-                    seventeenlands=[card_set],
-                    set_code=set_code,
-                )
-            for card_set, date_string in data["start_dates"].items():
-                if card_set in self.sets_17lands.data:
-                    self.sets_17lands.data[card_set].start_date = (
-                        REPLACE_PHRASE_DATE_SHIFT
-                        if "Cube" in card_set
-                        else date_string.split("T")[0]
-                    )
-            for card_set, formats in data["formats_by_expansion"].items():
-                if card_set in self.sets_17lands.data:
-                    self.sets_17lands.data[card_set].formats = [
-                        x for x in formats if x in constants.LIMITED_TYPE_LIST
-                    ] + [x for x in constants.LIMITED_TYPE_LIST if x not in formats]
-            if self.sets_17lands.data:
-                self.latest_set = self.sets_17lands.data[
-                    next(iter(self.sets_17lands.data))
-                ].set_code
-        except Exception as error:
-            logger.error(error)
-
-    def __process_scryfall_sets(self, data: Dict):
-        counter = len(self.sets_scryfall.data)
+    def __process_scryfall_sets(self, data: List[Dict], sets: SetDictionary):
         for card_set in data:
-            try:
-                set_name, set_code = card_set["name"], card_set["code"]
-                if card_set["set_type"] in constants.SUPPORTED_SET_TYPES:
-                    if counter >= TOTAL_SCRYFALL_SETS:
-                        break
-                    if card_set["set_type"] == constants.SET_TYPE_ALCHEMY:
-                        self.sets_scryfall.data[set_name] = (
-                            self.__process_scryfall_sets_alchemy(set_code, card_set)
-                        )
-                    elif (card_set["set_type"] == constants.SET_TYPE_MASTERS) and (
-                        not card_set["digital"]
-                    ):
-                        continue
-                    else:
-                        self.sets_scryfall.data[set_name] = SetInfo(
-                            arena=[constants.SET_SELECTION_ALL],
-                            seventeenlands=[set_code.upper()],
-                        )
-                    counter += 1
-            except Exception as error:
-                logger.error(error)
+            if len(sets.data) >= TOTAL_SCRYFALL_SETS:
+                break
+            set_type = card_set["set_type"]
+            if set_type not in constants.SUPPORTED_SET_TYPES:
+                continue
+            if set_type == constants.SET_TYPE_MASTERS and not card_set["digital"]:
+                continue
+            set_name, set_code = card_set["name"], card_set["code"]
+            if set_type == constants.SET_TYPE_ALCHEMY:
+                sets.data[set_name] = self.__process_scryfall_sets_alchemy(
+                    set_code, card_set
+                )
+            else:
+                sets.data[set_name] = SetInfo(
+                    arena=[constants.SET_SELECTION_ALL],
+                    seventeenlands=[set_code.upper()],
+                )
 
     def __process_scryfall_sets_alchemy(self, set_code: str, data: Dict) -> SetInfo:
         if ("parent_set_code" in data) and ("block_code" in data):
@@ -357,7 +357,7 @@ class LimitedSets:
         )
 
     def __substitute_strings(self):
-        latest = str(self.latest_set or self.limited_sets.latest_set)
+        latest = self.limited_sets.latest_set
         for event in self.limited_sets.special_events:
             if event.set_code == REPLACE_PHRASE_LATEST and latest:
                 event.set_code = latest
