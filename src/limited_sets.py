@@ -120,17 +120,26 @@ class LimitedSets:
     def retrieve_limited_sets(self) -> SetDictionary:
         self.limited_sets = SetDictionary()
         if self._is_cache_valid():
-            logger.info("Using cached set list.")
-            self.limited_sets, _ = self.read_sets_file()
-            self.__substitute_strings()
-            return self.limited_sets
+            cached_sets, _ = self.read_sets_file()
+            if cached_sets.data:
+                logger.info("Using cached set list.")
+                self.limited_sets = cached_sets
+                self.__substitute_strings()
+                return self.limited_sets
 
-        logger.info("Cache expired or missing. Fetching new set list from network.")
+        logger.info(
+            "Cache expired, missing or unusable. Fetching new set list from network."
+        )
         self.retrieve_17lands_sets()
         self.retrieve_scryfall_sets()
         self.__assemble_limited_sets()
         self.__substitute_strings()
-        self.write_sets_file(self.limited_sets)
+        # Writing the file marks the list as fresh for a day, so after a failed
+        # fetch leave it alone and let the next start try again.
+        if self.sets_17lands.data and self.sets_scryfall.data:
+            self.write_sets_file(self.limited_sets)
+        else:
+            logger.warning("Set list fetch failed. Retrying on the next start.")
         return self.limited_sets
 
     def _is_cache_valid(self) -> bool:
