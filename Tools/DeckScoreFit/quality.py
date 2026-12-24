@@ -15,9 +15,9 @@ cards are spells.
 Only decks with two main colors are rated: for them the deck's pair is the
 archetype the advisor looks up. It uses All Decks with fewer than two main
 colors, and only two of three, so a deck's final colors would stand for
-something else. Each version follows _calculate_weighted_score() and the power
-bonus in evaluate_pack() in src/advisor/engine.py, with the format's mean and SD
-for the pack's; a deck's quality is the average of its spells' values. See
+something else. Each version follows the blended win rate and the power bonus of
+the advisor as it was before 4.32 (src/advisor/engine.py), with the format's mean
+and SD for the pack's; a deck's quality is the average of its spells' values. See
 experiments/2026-11-03-rating-parts/PROTOCOL.md.
 """
 
@@ -40,12 +40,13 @@ MIN_NOT_DRAWN = 50
 SHRINK_SAMPLES = 1000.0
 IWD_PREMIUM = 1.15
 IWD_THRESHOLD = 4.5
-# The engine's blend weight averaged over a pack's 14 picks: 0.6 + 0.7 * 7.5 / 15.
+# That engine's blend weight averaged over a pack's 14 picks: 0.6 + 0.7 * 7.5 / 15.
 ENGINE_WEIGHT = 0.6 + 0.7 * 7.5 / 15
 
 # Historical rating-parts/pair-parts experiments use the pre-4.32 engine as
 # their baseline. Keep these names and definitions stable for reproduction;
-# the live advisor stopped shrinking pair rates in #259 (4.32).
+# the live advisor stopped shrinking pair rates in #259 (4.32), and stopped
+# blending them with the overall rate after 4.38.
 # name: (blend weight, shrink, IWD premium, power bonus)
 VERSIONS = {
     "engine": (ENGINE_WEIGHT, True, True, True),

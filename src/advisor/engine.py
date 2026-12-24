@@ -25,20 +25,6 @@ class DraftAdvisor:
     BOMB_Z_SCORE = 1.5
     OFF_COLOR_MULTIPLIER = 0.3
     IWD_PREMIUM_THRESHOLD = 4.5
-    # Score a card at its overall win rate plus a weight times how much better
-    # it does in the current archetype. The weight starts at ARCH_WEIGHT_START
-    # and grows by ARCH_WEIGHT_RAMP / ARCH_RAMP_PICKS a pick within the pack:
-    # 0.65 at pick 1 and 1.21 at pick 13, the last choice in a 14-card pack.
-    # It stops growing at pick ARCH_RAMP_PICKS, at 1.3. Pick-Two drafts take
-    # two cards a pick, so their pick N counts as pick 2N - 1, when as many
-    # cards have left the pack.
-    # Above 1, this also covers the bonus archetype cards used to get on top.
-    # Replaying 30,000 17Lands drafts twice, these weights (three times the
-    # old ones) matched drafters' picks 0.2-0.3 points more often than that
-    # bonus did, and following them was more closely tied to drafters' wins.
-    ARCH_RAMP_PICKS = 15
-    ARCH_WEIGHT_START = 0.6
-    ARCH_WEIGHT_RAMP = 0.7
     # Name the archetype in a card's reasons once it moves the card's score by
     # this many points (15 points is one standard deviation of win rate).
     ARCH_REASON_POINTS = 5.0
@@ -93,9 +79,6 @@ class DraftAdvisor:
             return []
         safe_pick = max(1, min(self.TOTAL_PICKS, current_pick))
         pack_number = max(1, current_pack)
-        # Express progress as cards removed, not passing rounds. In Pick-Two,
-        # pick 5 has removed eight cards, just like pick 9 in a normal draft.
-        effective_pick = (safe_pick - 1) * max(1, cards_per_pick) + 1
 
         pack_wrs = []
         for c in pack_cards:
@@ -137,8 +120,8 @@ class DraftAdvisor:
                 )
                 reasons = []
 
-                # --- STEP 1: Blended Base Score ---
-                base_score = self._calculate_weighted_score(card, effective_pick)
+                # --- STEP 1: Base Score ---
+                base_score = self._calculate_base_score(card)
 
                 # --- STEP 2: Bomb Detection ---
                 z_score = (raw_gihwr - pack_mean) / pack_std
@@ -150,8 +133,8 @@ class DraftAdvisor:
                 power_bonus = max(0, z_score * 10 * iwd_mult) if z_score > 0.5 else 0
 
                 # --- STEP 3: Lane ---
-                # The card's win rate in the lane's pair is already blended into
-                # the base score; say so when it moved the card noticeably, then
+                # The card's win rate in the lane's pair is already the base
+                # score; say so when it moved the card noticeably, then
                 # favor cards in the lane's colors.
                 arch_points = base_score - self._score_from_wr(raw_gihwr)
                 if abs(arch_points) >= self.ARCH_REASON_POINTS:
@@ -379,27 +362,18 @@ class DraftAdvisor:
         except:
             return 0.0
 
-    def _calculate_weighted_score(self, card: Dict, pick_number: int) -> float:
+    def _calculate_base_score(self, card: Dict) -> float:
+        """The card's win rate in the lane's pair, or its overall one when the
+        pair has too few games, on the score scale."""
         try:
             stats = card.get("deck_colors", {})
             global_wr = float(stats.get("All Decks", {}).get("gihwr", 0.0))
-            ramp_pick = min(pick_number, self.ARCH_RAMP_PICKS)
-            arch_weight = (
-                self.ARCH_WEIGHT_START
-                + (ramp_pick / self.ARCH_RAMP_PICKS) * self.ARCH_WEIGHT_RAMP
-            )
             arch_stats = stats.get(self.main_archetype, {})
             arch_wr = float(arch_stats.get("gihwr", global_wr))
-
             samples = int(arch_stats.get("samples", 0))
-
-            blended_wr = (
-                (global_wr * (1.0 - arch_weight)) + (arch_wr * arch_weight)
-                if (arch_wr > 0 and samples >= 10)
-                else global_wr
+            return self._score_from_wr(
+                arch_wr if arch_wr > 0 and samples >= 10 else global_wr
             )
-
-            return self._score_from_wr(blended_wr)
         except:
             return 0.0
 

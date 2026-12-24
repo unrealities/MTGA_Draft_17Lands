@@ -147,11 +147,10 @@ def test_a_two_color_deck_gets_the_score_the_advisor_gives_it():
     pool += [card(f"U{i}", ["U"], 70.0) for i in range(6)]
     advisor = DraftAdvisor(Metrics(r.mean, r.std), pool)
     assert advisor.main_archetype == "WU"
-    # The engine's weight at pick 7.5 is the average weight the test uses.
-    # Since #259 it matches the historical no-shrinkage variant. Filler has
-    # z=0, so the power bonus does not affect this base-score comparison.
-    assert advisor._calculate_weighted_score(filler, 7.5) == pytest.approx(
-        r.value("Filler", "WU", "no-shrinkage"))
+    # The advisor now uses the pair's own win rate at every pick, without the
+    # blend or the shrinkage of the historical versions in quality.py.
+    assert advisor._calculate_base_score(filler) == pytest.approx(
+        r.score(r.pair("Filler", "WU")[0]))
     assert r.value("Filler", "WU", "engine") != pytest.approx(
         r.value("Filler", "WU", "no-shrinkage"))
 
