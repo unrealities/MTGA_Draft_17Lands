@@ -1506,33 +1506,7 @@ class SealedStudioWindow(tb.Toplevel):
         self._refresh_data()
 
     def _apply_auto_lands(self):
-        from src.card_logic import calculate_dynamic_mana_base, get_strict_colors
-
-        main_deck, _ = self.session.get_active_deck_lists()
-
-        for c in main_deck:
-            if c["name"] in constants.BASIC_LANDS:
-                self.session.move_to_sideboard(c["name"], c.get("count", 1))
-
-        main_deck, _ = self.session.get_active_deck_lists()
-        spells = [c for c in main_deck if "Land" not in c.get("types", [])]
-        non_basic_lands = [c for c in main_deck if "Land" in c.get("types", [])]
-
-        if not spells:
-            return
-
-        colors = get_strict_colors(spells) or ["W", "U", "B", "R", "G"]
-        needed = max(
-            0, 40 - sum(c.get("count", 1) for c in spells)
-            - sum(c.get("count", 1) for c in non_basic_lands)
-        )
-
-        basics_to_add = calculate_dynamic_mana_base(
-            spells, non_basic_lands, colors, forced_count=needed
-        )
-        for b in basics_to_add:
-            self.session.move_to_main(b["name"], 1)
-
+        self.session.apply_auto_lands()
         self._refresh_data()
 
     def _import_deck_from_clipboard(self):

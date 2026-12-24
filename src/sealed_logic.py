@@ -9,6 +9,7 @@ import os
 import logging
 from typing import List, Dict, Optional, Tuple
 from src import constants
+from src.deck import Deck, is_free_land
 
 logger = logging.getLogger(__name__)
 
@@ -120,12 +121,6 @@ class SealedVariant:
             self.main_deck_counts.get(card_name, 0) + count
         )
 
-    def remove_card(self, card_name: str, count: int = 1):
-        if card_name in self.main_deck_counts:
-            self.main_deck_counts[card_name] -= count
-            if self.main_deck_counts[card_name] <= 0:
-                del self.main_deck_counts[card_name]
-
     def to_dict(self) -> Dict:
         return {"name": self.name, "main_deck_counts": self.main_deck_counts}
 
@@ -191,102 +186,48 @@ class SealedSession:
             return True
         return False
 
+    def _active_deck(self) -> Deck:
+        """The active build as a deck; empty if there is no active build."""
+        if not self.active_variant_name:
+            return Deck()
+        variant = self.variants[self.active_variant_name]
+        return Deck.from_pool(self.master_pool, variant.main_deck_counts)
+
+    def _store(self, deck: Deck):
+        """Makes the active build's main deck that of deck."""
+        if self.active_variant_name:
+            self.variants[self.active_variant_name].main_deck_counts = {
+                c["name"]: c["count"] for c in deck.main
+            }
+
+    def _pool_name(self, card_name: str) -> str:
+        """The pool's name for a card. MTGA exports often list only the front
+        face of a double-faced card."""
+        if card_name in self._pool_inventory:
+            return card_name
+        front = f"{card_name} //"
+        return next((k for k in self._pool_inventory if k.startswith(front)), card_name)
+
     def move_to_main(self, card_name: str, count: int = 1) -> bool:
+        """False, with nothing moved, if the sideboard has too few copies."""
         if not self.active_variant_name:
             return False
-
-        variant = self.variants[self.active_variant_name]
-        is_basic = card_name in constants.BASIC_LANDS
-
-        if card_name in self._pool_inventory:
-            actual_name = card_name
-        else:
-            # Fallback for MTGA DFC imports (which often only list the front face)
-            actual_name = next(
-                (
-                    k
-                    for k in self._pool_inventory.keys()
-                    if k.startswith(f"{card_name} //")
-                ),
-                None,
-            )
-            if not actual_name and not is_basic:
-                return False
-
-        if is_basic:
-            actual_name = card_name
-
-        max_available = self._pool_inventory.get(actual_name, 0)
-        current_in_main = variant.main_deck_counts.get(actual_name, 0)
-
-        if is_basic or (current_in_main + count <= max_available):
-            variant.add_card(actual_name, count)
-            return True
-        return False
+        deck = self._active_deck()
+        moved = deck.move_to_main(self._pool_name(card_name), count)
+        self._store(moved)
+        return moved is not deck
 
     def move_to_sideboard(self, card_name: str, count: int = 1):
-        if self.active_variant_name:
-            if card_name in self._pool_inventory:
-                actual_name = card_name
-            else:
-                actual_name = (
-                    next(
-                        (
-                            k
-                            for k in self._pool_inventory.keys()
-                            if k.startswith(f"{card_name} //")
-                        ),
-                        None,
-                    )
-                    or card_name
-                )
+        self._store(
+            self._active_deck().move_to_sideboard(self._pool_name(card_name), count)
+        )
 
-            self.variants[self.active_variant_name].remove_card(actual_name, count)
+    def apply_auto_lands(self):
+        self._store(self._active_deck().auto_lands())
 
     def get_active_deck_lists(self) -> Tuple[List[Dict], List[Dict]]:
-        if not self.active_variant_name:
-            return [], []
-
-        main_deck = []
-        sideboard = []
-        variant = self.variants[self.active_variant_name]
-
-        card_prototypes = {}
-        for card in self.master_pool:
-            name = card.get(constants.DATA_FIELD_NAME)
-            if name and name not in card_prototypes:
-                card_prototypes[name] = card
-
-        for name, count in variant.main_deck_counts.items():
-            if name in card_prototypes:
-                import copy
-
-                card_copy = copy.deepcopy(card_prototypes[name])
-                card_copy[constants.DATA_FIELD_COUNT] = count
-                main_deck.append(card_copy)
-            elif name in constants.BASIC_LANDS:
-                main_deck.append(
-                    {
-                        "name": name,
-                        "cmc": 0,
-                        "types": ["Land", "Basic"],
-                        "colors": [],
-                        "count": count,
-                    }
-                )
-
-        for name, total_count in self._pool_inventory.items():
-            used_in_main = variant.main_deck_counts.get(name, 0)
-            remaining = total_count - used_in_main
-
-            if remaining > 0 and name in card_prototypes:
-                import copy
-
-                card_copy = copy.deepcopy(card_prototypes[name])
-                card_copy[constants.DATA_FIELD_COUNT] = remaining
-                sideboard.append(card_copy)
-
-        return main_deck, sideboard
+        deck = self._active_deck()
+        return list(deck.main), list(deck.sideboard)
 
     def save_session(self):
         filepath = os.path.join(constants.TEMP_FOLDER, f"sealed_{self.session_id}.json")
@@ -320,11 +261,11 @@ class SealedSession:
             for k, v_data in data.get("variants", {}).items():
                 variant = SealedVariant.from_dict(v_data)
                 variant.main_deck_counts = {
-                    name: count if name in constants.BASIC_LANDS else min(
+                    name: count if is_free_land(name) else min(
                         count, session._pool_inventory[name]
                     )
                     for name, count in variant.main_deck_counts.items()
-                    if name in constants.BASIC_LANDS or name in session._pool_inventory
+                    if is_free_land(name) or name in session._pool_inventory
                 }
                 session.variants[k] = variant
             return session

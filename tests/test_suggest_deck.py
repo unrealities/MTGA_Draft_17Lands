@@ -278,6 +278,25 @@ class TestSuggestDeckPanel:
 
         assert panel.current_archetype_key == expected_key
 
+    def test_drafted_basics_are_not_listed_or_copied_as_sideboard(
+        self, root, mock_draft, mock_variants
+    ):
+        panel = SuggestDeckPanel(root, mock_draft, Configuration())
+        panel.suggestions = mock_variants
+        mock_variants["BG Consistent"]["sideboard_cards"] = [
+            {"name": "Elf", "count": 1, "cmc": 1, "types": ["Creature"]},
+            {"name": "Forest", "count": 2, "cmc": 0, "types": ["Land", "Basic"]},
+        ]
+
+        panel._render_deck("BG Consistent")
+        panel.var_archetype.set("BG Consistent")
+        panel._copy_to_clipboard()
+
+        assert [c["name"] for c in panel.current_sb_list] == ["Elf"]
+        assert root.clipboard_get() == (
+            "Deck\n1 Mosswood Dreadknight\n\nSideboard\n1 Elf\n"
+        )
+
     def test_render_deck_and_stats(self, root, mock_draft, mock_variants):
         from tkinter import ttk
 

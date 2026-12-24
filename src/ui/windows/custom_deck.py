@@ -21,13 +21,11 @@ from src import constants
 from src.advisor.deck_builder import BuildContext, active_deck_colors
 from src.card_logic import (
     copy_deck,
-    stack_cards,
-    calculate_dynamic_mana_base,
     format_types_for_ui,
     get_strict_colors,
     is_castable,
-    get_functional_cmc,
 )
+from src.deck import DECK_SIZE, Deck
 from src.mana_cost import mana_color_demand
 from src.ui.styles import Theme
 from src.ui.components import DynamicTreeviewManager, CardToolTip, AutoScrollbar
@@ -41,9 +39,7 @@ class CustomDeckPanel(ttk.Frame):
         self.configuration = configuration
         self.app_context = app_context
 
-        self.deck_list: List[Dict] = []
-        self.sb_list: List[Dict] = []
-        self.build_context: BuildContext | None = None
+        self.deck = Deck()
         self.known_pool_size = 0
 
         self.image_executor = ThreadPoolExecutor(max_workers=4)
@@ -88,18 +84,9 @@ class CustomDeckPanel(ttk.Frame):
         build_context: BuildContext | None = None,
     ):
         """Receives a deck from the Suggest Deck tab."""
-        import copy
-
-        self.deck_list = copy.deepcopy(deck_cards)
-        self.sb_list = copy.deepcopy(sb_cards)
-        self.build_context = build_context
-
         raw_pool = self.draft.retrieve_taken_cards()
         self.known_pool_size = len(raw_pool) if raw_pool else 0
-
-        self._update_tables()
-        self._render_deck_stats()
-        self._update_basics_toolbar()
+        self._set_deck(Deck.from_lists(deck_cards, sb_cards, build_context))
 
         for widget in self.sim_frame.winfo_children():
             widget.destroy()
@@ -110,41 +97,20 @@ class CustomDeckPanel(ttk.Frame):
         """Appends newly drafted cards to the sideboard."""
         raw_pool = self.draft.retrieve_taken_cards()
         if not raw_pool:
-            self.deck_list = []
-            self.sb_list = []
-            self.build_context = None
             self.known_pool_size = 0
-            self._update_tables()
-            self._update_basics_toolbar()
+            self._set_deck(Deck())
             return
 
         if len(raw_pool) > self.known_pool_size:
-            stacked_pool = stack_cards(raw_pool)
-
-            for pool_card in stacked_pool:
-                name = pool_card["name"]
-                total_count = pool_card.get("count", 1)
-
-                in_deck = next(
-                    (c for c in self.deck_list if c["name"] == name), {}
-                ).get("count", 0)
-                in_sb = next((c for c in self.sb_list if c["name"] == name), {}).get(
-                    "count", 0
-                )
-
-                diff = total_count - (in_deck + in_sb)
-                if diff > 0:
-                    sb_card = next((c for c in self.sb_list if c["name"] == name), None)
-                    if sb_card:
-                        sb_card["count"] += diff
-                    else:
-                        new_c = dict(pool_card)
-                        new_c["count"] = diff
-                        self.sb_list.append(new_c)
-
             self.known_pool_size = len(raw_pool)
-            self._update_tables()
-            self._render_deck_stats()
+            self._set_deck(self.deck.add_picks(raw_pool))
+
+    def _set_deck(self, deck: Deck):
+        """Shows deck as the current one."""
+        self.deck = deck
+        self._update_tables()
+        self._render_deck_stats()
+        self._update_basics_toolbar()
 
     def _build_ui(self):
         # --- CONTROL BAR ---
@@ -446,9 +412,20 @@ class CustomDeckPanel(ttk.Frame):
     def _run_simulation(self):
         """Entry point for clicking the 'Analyze' button in the toolbar."""
         self.notebook.select(self.hand_tab)
-        self.sim_executor.submit(self._run_monte_carlo_task, self.deck_list)
+        self.sim_executor.submit(self._run_monte_carlo_task, self.deck)
 
-    def _run_monte_carlo_task(self, deck_list):
+    def _show_if_current(self, deck, show):
+        """Runs show on the Tk thread, unless the deck was edited meanwhile."""
+
+        def finish():
+            if self.deck == deck:
+                show()
+            else:
+                self._show_sim_notice("The deck changed. Run it again.")
+
+        self.after(0, finish)
+
+    def _run_monte_carlo_task(self, deck):
         """Executes a Monte Carlo simulation in the background."""
         self.after(
             0,
@@ -457,16 +434,16 @@ class CustomDeckPanel(ttk.Frame):
         try:
             from src.card_logic import simulate_deck
 
-            stats = simulate_deck(deck_list, iterations=10000)
-            self.after(0, lambda: self._show_sim_results(stats))
+            stats = simulate_deck(deck.main, iterations=10000)
+            self._show_if_current(deck, lambda: self._show_sim_results(stats))
         except Exception as e:
             self.after(0, lambda err=str(e): self._show_sim_error(err))
 
     def _auto_optimize_deck(self):
         """Entry point for the AI Auto-Optimize button."""
-        self.sim_executor.submit(self._run_auto_optimize_task)
+        self.sim_executor.submit(self._run_auto_optimize_task, self.deck)
 
-    def _run_auto_optimize_task(self):
+    def _run_auto_optimize_task(self, deck):
         """Try one-spell swaps, take the best improvement and simulate the result."""
         self.after(
             0,
@@ -475,21 +452,15 @@ class CustomDeckPanel(ttk.Frame):
             ),
         )
         try:
-            base_deck = list(self.deck_list)
-            base_sb = list(self.sb_list)
-            build_context = self.build_context
-
-            total_cards = sum(c.get("count", 1) for c in base_deck)
-            if total_cards != 40:
+            if deck.size != DECK_SIZE:
                 raise Exception(
-                    f"Base deck must be exactly 40 cards to optimize (currently {total_cards})."
+                    f"Base deck must be exactly 40 cards to optimize (currently {deck.size})."
                 )
 
             from src.card_logic import optimize_deck
 
-            spells = [c for c in base_deck if "Land" not in c.get("types", [])]
-            preferred = build_context.colors if build_context else ()
-            deck_colors = active_deck_colors(mana_color_demand(spells, preferred))
+            preferred = deck.build_context.colors if deck.build_context else ()
+            deck_colors = active_deck_colors(mana_color_demand(deck.spells, preferred))
             archetype_key = (
                 normalize_color_string("".join(deck_colors[:2]))
                 if deck_colors
@@ -497,36 +468,34 @@ class CustomDeckPanel(ttk.Frame):
             )
 
             final_deck, final_sb, final_stats, opt_note = optimize_deck(
-                base_deck,
-                base_sb,
+                list(deck.main),
+                list(deck.sideboard),
                 archetype_key,
                 deck_colors,
                 self.draft.retrieve_set_metrics(),
-                build_context=build_context,
+                build_context=deck.build_context,
             )
 
             if final_deck:
 
+                def card_sort_key(x):
+                    return (
+                        x.get(constants.DATA_FIELD_CMC, 0),
+                        x.get(constants.DATA_FIELD_NAME, ""),
+                    )
+
+                result = Deck.from_lists(
+                    sorted(final_deck, key=card_sort_key),
+                    sorted(final_sb, key=card_sort_key),
+                    deck.build_context,
+                )
+
                 def finalize():
-                    self.deck_list = final_deck
-                    self.sb_list = final_sb
-
-                    def card_sort_key(x):
-                        return (
-                            x.get(constants.DATA_FIELD_CMC, 0),
-                            x.get(constants.DATA_FIELD_NAME, ""),
-                        )
-
-                    self.deck_list.sort(key=card_sort_key)
-                    self.sb_list.sort(key=card_sort_key)
-
-                    self._update_tables()
+                    self._set_deck(result)
                     self._show_sim_results(final_stats, optimization_note=opt_note)
-                    self._render_deck_stats()
                     self._draw_sample_hand()
-                    self._update_basics_toolbar()
 
-                self.after(0, finalize)
+                self._show_if_current(deck, finalize)
             else:
                 raise Exception("Failed to optimize.")
         except Exception as e:
@@ -562,6 +531,15 @@ class CustomDeckPanel(ttk.Frame):
         progress = ttk.Progressbar(self.sim_frame, mode="indeterminate")
         progress.pack(fill="x", padx=Theme.scaled_val(20))
         progress.start(15)
+
+    def _show_sim_notice(self, text):
+        for widget in self.sim_frame.winfo_children():
+            widget.destroy()
+        lbl = ttk.Label(
+            self.sim_frame, text=text, wraplength=Theme.scaled_val(300)
+        )
+        lbl.is_dynamic_wrap = True
+        lbl.pack(pady=Theme.scaled_val(20))
 
     def _show_sim_error(self, error):
         for widget in self.sim_frame.winfo_children():
@@ -695,7 +673,7 @@ class CustomDeckPanel(ttk.Frame):
 
         non_basics = [
             c
-            for c in self.deck_list
+            for c in self.deck.main
             if "Land" in c.get("types", [])
             and "Basic" not in c.get("types", [])
             and c.get("name") not in constants.BASIC_LANDS
@@ -728,7 +706,7 @@ class CustomDeckPanel(ttk.Frame):
             advice.append("• Low early interaction. Prioritize cheap removal.")
 
         deck_colors = set()
-        for c in self.deck_list:
+        for c in self.deck.main:
             if "Land" not in c.get("types", []):
                 for col in c.get("colors", []):
                     deck_colors.add(col)
@@ -743,12 +721,12 @@ class CustomDeckPanel(ttk.Frame):
             if stats["cast_t2"] < 50 or stats["flood_t5"] > 25:
                 expensive_cards = [
                     c
-                    for c in self.deck_list
+                    for c in self.deck.main
                     if int(c.get("cmc", 0)) >= 5 and "Land" not in c.get("types", [])
                 ]
                 if expensive_cards:
                     deck_spells = [
-                        c for c in self.deck_list if "Land" not in c.get("types", [])
+                        c for c in self.deck.main if "Land" not in c.get("types", [])
                     ]
                     deck_colors_strict = (
                         get_strict_colors(deck_spells)
@@ -766,7 +744,7 @@ class CustomDeckPanel(ttk.Frame):
                     )
                     cheap_sb = [
                         c
-                        for c in self.sb_list
+                        for c in self.deck.sideboard
                         if int(c.get("cmc", 0)) <= 3
                         and "Land" not in c.get("types", [])
                         and "Creature" in c.get("types", [])
@@ -818,7 +796,7 @@ class CustomDeckPanel(ttk.Frame):
         if not hand_container or not hand_container.winfo_exists():
             return
 
-        if not self.deck_list:
+        if not self.deck.main:
             ttk.Label(
                 hand_container,
                 text="Generate a deck first.",
@@ -827,7 +805,7 @@ class CustomDeckPanel(ttk.Frame):
             return
 
         flat_deck = []
-        for c in self.deck_list:
+        for c in self.deck.main:
             flat_deck.extend([c] * int(c.get("count", 1)))
 
         if len(flat_deck) < 7:
@@ -1017,7 +995,7 @@ class CustomDeckPanel(ttk.Frame):
             except ValueError:
                 return None
 
-        source_list = self.sb_list if is_sb else self.deck_list
+        source_list = self.deck.sideboard if is_sb else self.deck.main
         for c in source_list:
             if c["name"] == card_name:
                 return c
@@ -1089,9 +1067,9 @@ class CustomDeckPanel(ttk.Frame):
 
         if dx >= 5 or dy >= 5:
             if is_sb and self._inside_widget(event, self.deck_frame):
-                self._move_card(self.sb_list, self.deck_list, card_name)
+                self._move_to_main(card_name)
             elif not is_sb and self._inside_widget(event, self.sb_frame):
-                self._move_card(self.deck_list, self.sb_list, card_name)
+                self._move_to_sideboard(card_name)
 
         self._drag_data = None
 
@@ -1104,9 +1082,9 @@ class CustomDeckPanel(ttk.Frame):
             return
 
         if is_sb:
-            self._move_card(self.sb_list, self.deck_list, card["name"])
+            self._move_to_main(card["name"])
         else:
-            self._move_card(self.deck_list, self.sb_list, card["name"])
+            self._move_to_sideboard(card["name"])
         return "break"
 
     def _on_right_click(self, event, tree, is_sb):
@@ -1127,188 +1105,30 @@ class CustomDeckPanel(ttk.Frame):
             )
 
     # --- MOVE LOGIC ---
-    def _move_card(self, source_list, dest_list, card_name):
-        src_card = next((c for c in source_list if c["name"] == card_name), None)
-        if not src_card:
-            return
+    def _move_to_main(self, card_name):
+        self._set_deck(self.deck.move_to_main(card_name))
 
-        if "Land" not in src_card.get("types", []):
-            self.build_context = None
-        src_card["count"] -= 1
-        if src_card["count"] <= 0:
-            source_list.remove(src_card)
-
-        dest_card = next((c for c in dest_list if c["name"] == card_name), None)
-        if dest_card:
-            dest_card["count"] += 1
-        else:
-            new_c = dict(src_card)
-            new_c["count"] = 1
-            dest_list.append(new_c)
-
-        self._update_tables()
-        self._render_deck_stats()
-        self._update_basics_toolbar()
+    def _move_to_sideboard(self, card_name):
+        self._set_deck(self.deck.move_to_sideboard(card_name))
 
     def _clear_deck(self):
-        self.build_context = None
-        for card in list(self.deck_list):
-            if card["name"] in constants.BASIC_LANDS:
-                self.deck_list.remove(card)
-            else:
-                count = card["count"]
-                sb_card = next(
-                    (c for c in self.sb_list if c["name"] == card["name"]), None
-                )
-                if sb_card:
-                    sb_card["count"] += count
-                else:
-                    new_c = dict(card)
-                    self.sb_list.append(new_c)
-                self.deck_list.remove(card)
-        self._update_tables()
-        self._render_deck_stats()
-        self._update_basics_toolbar()
+        self._set_deck(self.deck.clear())
 
     # --- MANA BASE LOGIC ---
     def _apply_auto_lands(self):
         """Fills the land slots with basics chosen by the mana base rule."""
         self.notebook.select(self.hand_tab)
-        self.sim_executor.submit(self._run_auto_lands_task)
-
-    def _run_auto_lands_task(self):
-        self.after(
-            0,
-            lambda: self._show_sim_loading(
-                "Choosing basic lands..."
-            ),
-        )
-
-        try:
-            from src.advisor.mana_base import get_strict_colors
-
-            # Extract non-basics
-            spells = [c for c in self.deck_list if "Land" not in c.get("types", [])]
-            non_basic_lands = [
-                c
-                for c in self.deck_list
-                if "Land" in c.get("types", [])
-                and "Basic" not in c.get("types", [])
-                and c.get("name") not in constants.BASIC_LANDS
-            ]
-
-            if not spells:
-                self.after(
-                    0, lambda: self._show_sim_error("Add spells to the deck first.")
-                )
-                return
-
-            deck_colors = get_strict_colors(spells)
-            if not deck_colors:
-                deck_colors = ["W", "U", "B", "R", "G"]
-
-            total_lands_needed = max(0, 40 - sum(c.get("count", 1) for c in spells))
-
-            # Trim excess non-basics if needed; the cut copies go to the sideboard
-            cut_lands = []
-            if sum(c.get("count", 1) for c in non_basic_lands) > total_lands_needed:
-                non_basic_lands.sort(
-                    key=lambda x: float(
-                        x.get("deck_colors", {}).get("All Decks", {}).get("gihwr", 0.0)
-                    ),
-                    reverse=True,
-                )
-                trimmed_lands = []
-                remaining = total_lands_needed
-                for card in non_basic_lands:
-                    count = min(card.get("count", 1), remaining)
-                    if count > 0:
-                        trimmed_lands.append(dict(card, count=count))
-                        remaining -= count
-                    if card.get("count", 1) > count:
-                        cut_lands.append(dict(card, count=card.get("count", 1) - count))
-                non_basic_lands = trimmed_lands
-
-            needed_basics = max(
-                0, total_lands_needed - sum(c.get("count", 1) for c in non_basic_lands)
-            )
-
-            basics_to_add = calculate_dynamic_mana_base(
-                spells, non_basic_lands, deck_colors, forced_count=needed_basics
-            )
-
-            def _finalize():
-                # Wipe old basics
-                self.deck_list = spells + non_basic_lands
-
-                for card in cut_lands:
-                    sb_card = next(
-                        (c for c in self.sb_list if c["name"] == card["name"]), None
-                    )
-                    if sb_card:
-                        sb_card["count"] = sb_card.get("count", 1) + card["count"]
-                    else:
-                        self.sb_list.append(card)
-
-                # Append the new ones
-                for basic in basics_to_add:
-                    dest_card = next(
-                        (c for c in self.deck_list if c["name"] == basic["name"]), None
-                    )
-                    if dest_card:
-                        dest_card["count"] += 1
-                    else:
-                        self.deck_list.append(dict(basic))
-
-                self._update_tables()
-                self._render_deck_stats()
-                self._update_basics_toolbar()
-                self._run_monte_carlo_task(self.deck_list)
-
-            self.after(0, _finalize)
-
-        except Exception as e:
-            self.after(0, lambda err=str(e): self._show_sim_error(err))
-
-    def _add_specific_basic(self, color_name):
-        color_map = {
-            "Plains": "W",
-            "Island": "U",
-            "Swamp": "B",
-            "Mountain": "R",
-            "Forest": "G",
-        }
-        color = color_map.get(color_name, "")
-
-        dest_card = next((c for c in self.deck_list if c["name"] == color_name), None)
-        if dest_card:
-            dest_card["count"] += 1
-        else:
-            card = {
-                "name": color_name,
-                "cmc": 0,
-                "types": ["Land", "Basic"],
-                "colors": [color] if color else [],
-                "count": 1,
-            }
-            self.deck_list.append(card)
-
-        self._update_tables()
-        self._render_deck_stats()
-        self._update_basics_toolbar()
-
-    def _remove_specific_basic(self, color_name):
-        dest_card = next((c for c in self.deck_list if c["name"] == color_name), None)
-        if not dest_card:
+        if not self.deck.spells:
+            self._show_sim_error("Add spells to the deck first.")
             return
+        self._set_deck(self.deck.auto_lands())
+        self.sim_executor.submit(self._run_monte_carlo_task, self.deck)
 
-        dest_card["count"] -= 1
-        if dest_card["count"] <= 0:
-            self.deck_list.remove(dest_card)
+    def _add_specific_basic(self, name):
+        self._set_deck(self.deck.move_to_main(name))
 
-        self._update_tables()
-        self._render_deck_stats()
-        self._update_basics_toolbar()
+    def _remove_specific_basic(self, name):
+        self._set_deck(self.deck.move_to_sideboard(name))
 
     def _update_basics_toolbar(self):
         """Updates the numeric counts on the basic land buttons."""
@@ -1323,7 +1143,7 @@ class CustomDeckPanel(ttk.Frame):
             ]
         }
 
-        for c in self.deck_list:
+        for c in self.deck.main:
             if c["name"] in counts:
                 counts[c["name"]] += c.get("count", 1)
 
@@ -1342,8 +1162,8 @@ class CustomDeckPanel(ttk.Frame):
 
     # --- RENDERING ---
     def _update_tables(self):
-        total_main = sum(c.get("count", 1) for c in self.deck_list)
-        total_sb = sum(c.get("count", 1) for c in self.sb_list)
+        total_main = self.deck.size
+        total_sb = sum(c["count"] for c in self.deck.sideboard)
 
         # Smart Deck Size Warning
         if total_main == 40:
@@ -1450,76 +1270,30 @@ class CustomDeckPanel(ttk.Frame):
             if hasattr(tree, "reapply_sort"):
                 tree.reapply_sort()
 
-        populate_tree(self.deck_manager, self.deck_list, False)
-        populate_tree(self.sb_manager, self.sb_list, True)
+        populate_tree(self.deck_manager, self.deck.main, False)
+        populate_tree(self.sb_manager, self.deck.sideboard, True)
 
     def _render_deck_stats(self):
         for widget in self.stats_frame.winfo_children():
             widget.destroy()
 
-        if not self.deck_list:
+        if not self.deck.main:
             return
 
-        total_cards = sum(c.get("count", 1) for c in self.deck_list)
-        creatures = sum(
-            c.get("count", 1)
-            for c in self.deck_list
-            if "Creature" in c.get("types", [])
-        )
-        lands = sum(
-            c.get("count", 1) for c in self.deck_list if "Land" in c.get("types", [])
-        )
-        spells = total_cards - creatures - lands
-
-        pips = {"W": 0, "U": 0, "B": 0, "R": 0, "G": 0}
-        curve = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0}
-        tags = {}
-        cmc_sum = 0
-        non_lands = 0
-
-        supertypes = {
-            "Creature",
-            "Instant",
-            "Sorcery",
-            "Enchantment",
-            "Artifact",
-            "Planeswalker",
-            "Land",
-            "Legendary",
-            "Basic",
-            "Snow",
-            "World",
-            "Tribal",
-            "Kindred",
-            "Ongoing",
+        stats = self.deck.stats()
+        metrics, pips, tags = stats.metrics, stats.color_pips, stats.tags
+        creatures = metrics.creature_count
+        spells = metrics.noncreature_count
+        lands = metrics.total_cards - metrics.total_non_land_cards
+        by_cmc = metrics.distribution_all
+        curve = {
+            1: by_cmc[0] + by_cmc[1],
+            **{cmc: by_cmc[cmc] for cmc in range(2, 6)},
+            6: by_cmc[6] + by_cmc[7],
         }
-        subtypes = {}
-
-        for c in self.deck_list:
-            count = c.get("count", 1)
-            if "Land" not in c.get("types", []):
-                non_lands += count
-                cmc = get_functional_cmc(c)
-                cmc_sum += cmc * count
-                idx = min(cmc, 6)
-                if idx == 0:
-                    idx = 1
-                curve[idx] += count
-
-                cost = c.get("mana_cost", "")
-                for symbol in "WUBRG":
-                    pips[symbol] += cost.count(symbol) * count
-
-                for t in c.get("tags", []):
-                    tags[t] = tags.get(t, 0) + count
-
-            if "Creature" in c.get("types", []):
-                for t in c.get("types", []):
-                    if t not in supertypes:
-                        subtypes[t] = subtypes.get(t, 0) + count
-
-        avg_cmc = cmc_sum / non_lands if non_lands else 0
-        top_tribes = sorted(subtypes.items(), key=lambda x: x[1], reverse=True)[:5]
+        top_tribes = sorted(
+            stats.creature_types.items(), key=lambda x: x[1], reverse=True
+        )[:5]
 
         comp_frame = ttk.Frame(self.stats_frame)
         comp_frame.pack(fill="x", pady=Theme.scaled_val(5))
@@ -1531,7 +1305,7 @@ class CustomDeckPanel(ttk.Frame):
         ).pack(anchor="w")
         ttk.Label(
             comp_frame,
-            text=f"Total Cards: {total_cards}  |  Creatures: {creatures}  |  Non-Creatures: {spells}  |  Lands: {lands}",
+            text=f"Total Cards: {metrics.total_cards}  |  Creatures: {creatures}  |  Non-Creatures: {spells}  |  Lands: {lands}",
         ).pack(anchor="w", pady=Theme.scaled_val(2))
 
         ttk.Separator(self.stats_frame, orient="horizontal").pack(
@@ -1607,7 +1381,7 @@ class CustomDeckPanel(ttk.Frame):
         curve_frame.pack(fill="x", pady=Theme.scaled_val(5))
         ttk.Label(
             curve_frame,
-            text=f"MANA CURVE (Avg CMC: {avg_cmc:.2f})",
+            text=f"MANA CURVE (Avg CMC: {metrics.cmc_average:.2f})",
             font=Theme.scaled_font(10, "bold"),
             bootstyle="primary",
         ).pack(anchor="w")
@@ -1622,7 +1396,7 @@ class CustomDeckPanel(ttk.Frame):
 
     def _copy_to_clipboard(self):
         self.clipboard_clear()
-        self.clipboard_append(copy_deck(self.deck_list, self.sb_list))
+        self.clipboard_append(copy_deck(self.deck.main, self.deck.sideboard))
         self.btn_copy.configure(text="Copied! ✔", bootstyle="success")
         self.after(
             2000, lambda: self.btn_copy.configure(text="Copy Deck", bootstyle="primary")
