@@ -355,9 +355,6 @@ def test_pack_one_has_no_off_color_penalty(mock_metrics):
     assert advisor._calculate_castability_v5(card, 2) == (0.3, "Off-Color")
 
 
-# --- Value to the deck (DraftAdvisor._add_deck_value) ---
-
-
 def _card(name, color, gihwr, cmc=3):
     return {
         "name": name,
@@ -367,6 +364,26 @@ def _card(name, color, gihwr, cmc=3):
         "types": ["Creature"],
         "deck_colors": {"All Decks": {"gihwr": gihwr}},
     }
+
+
+def test_playable_off_color_spell_gives_no_fixing_bonus(mock_metrics):
+    # The lone black spell in a WU pool used to trigger a 1.4x bonus in pack 2.
+    pool = (
+        [_card(f"White {i}", "W", 55.0) for i in range(10)]
+        + [_card(f"Blue {i}", "U", 55.0) for i in range(9)]
+        + [_card("Splash", "B", 55.0)]
+    )
+    advisor = DraftAdvisor(mock_metrics, pool)
+    advisor.DECK_VALUE_WEIGHT = 0.0
+    plain = _card("Plain", "W", 55.0)
+    fixer = dict(plain, name="Fixer", tags=["fixing_ramp"])
+
+    recs = advisor.evaluate_pack([plain, fixer], current_pick=6, current_pack=2)
+    scores = {r.card_name: r.contextual_score for r in recs}
+    assert scores["Fixer"] == scores["Plain"]
+
+
+# --- Value to the deck (DraftAdvisor._add_deck_value) ---
 
 
 DECK_VALUE_PACK = [
