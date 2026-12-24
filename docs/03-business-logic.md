@@ -91,10 +91,10 @@ The app parses Scryfall community tags to understand a card's functional role. T
 
 ---
 
-## 8. True Bomb Detection (IWD Injection)
+## 8. Power Bonus
 
-- **Logic:** A card is tagged as a **TRUE BOMB** only if its Z-Score is `> 1.0` AND its **Improvement When Drawn (IWD)** is `> 4.5%`.
-- **Effect:** Distinguishes between "Great Filler" and "Game-Warping Power." These cards receive a power bonus that overrides the Sliding Commitment Curve, allowing for late-draft splashes.
+- **Logic:** A card more than 0.5 standard deviations above the pack's average GIH WR gains 10 points per standard deviation.
+- **Removed IWD bonus (after 4.38):** Cards with a Z-Score above 1.0 and an Improvement When Drawn (IWD) above 4.5% used to get `1.15x` this bonus and a "TRUE BOMB (High IWD)" label. In simulated drafts of 1,000 17Lands drafts in each of 19 sets, decks came out as good without it: +0.005 win rate points on the deck score and +0.003 on a second model of deck strength.
 
 ---
 
