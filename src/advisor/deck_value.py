@@ -3,7 +3,7 @@ src/advisor/deck_value.py
 Value to the deck: how much a card would add to the best deck its pool can build.
 
 V(pool) is the deck score of the best of the app's quick builds of the pool
-(consistency, curve and greedy in each of identify_top_pairs' color pairs, plus
+(consistency and greedy in each of identify_top_pairs' color pairs, plus
 the soup), each scored as Suggest Deck scores its decks (score_build).
 
 A pool partway through the draft is short of a deck, and the deck score charges
@@ -22,7 +22,6 @@ didn't see the drafts it was judged on, without picking worse cards by rank.
 
 from src.advisor.deck_builder import (
     build_variant_consistency,
-    build_variant_curve,
     build_variant_greedy,
     build_variant_soup,
     score_build,
@@ -80,7 +79,6 @@ def _best_score(full, metrics, tier_data):
     builds = []
     for pair in identify_top_pairs(full, metrics, tier_data):
         builds.append((build_variant_consistency(full, pair, metrics, tier_data), pair, ()))
-        builds.append((build_variant_curve(full, pair, metrics, tier_data), pair, ()))
         deck, splash = build_variant_greedy(full, pair, metrics, tier_data)
         if splash:
             builds.append((deck, pair + [splash], (splash,)))
