@@ -7,6 +7,7 @@ from math import comb, exp
 
 from src import constants
 from src.advisor.mana_base import ManaSourceAnalyzer
+from src.card_utils import overall_win_rate
 from src.utils import normalize_color_string
 from src.sealed_logic import HeuristicEvaluator
 
@@ -33,13 +34,13 @@ def get_card_rating(card, colors, metrics=None, tier_data=None):
     global_mean = 54.0
     set_has_data = False
     if metrics:
-        mean_val, _ = metrics.get_metrics("All Decks", "gihwr")
+        mean_val, _ = metrics.get_metrics("All Decks", constants.DATA_FIELD_GIHWR_ESTIMATE)
         if mean_val > 0:
             global_mean = mean_val
             set_has_data = True
 
     stats = card.get("deck_colors", {})
-    global_wr = float(stats.get("All Decks", {}).get("gihwr") or 0.0)
+    global_wr = overall_win_rate(card)
 
     # Dataset deck_colors keys are WUBRG-ordered ("UB", not "BU").
     arch_key = normalize_color_string(
@@ -77,7 +78,7 @@ def get_card_rating(card, colors, metrics=None, tier_data=None):
 
 def identify_top_pairs(pool, metrics, tier_data=None):
     global_mean, global_std = (
-        metrics.get_metrics("All Decks", "gihwr") if metrics else (54.0, 4.0)
+        metrics.get_metrics("All Decks", constants.DATA_FIELD_GIHWR_ESTIMATE) if metrics else (54.0, 4.0)
     )
     if global_mean == 0.0:
         global_mean = 54.0
@@ -167,7 +168,7 @@ def deck_features(
     colors are all the deck's colors, and splash_colors the ones among them
     that are a splash. The rest are its main colors.
     """
-    global_mean, global_std = metrics.get_metrics("All Decks", "gihwr")
+    global_mean, global_std = metrics.get_metrics("All Decks", constants.DATA_FIELD_GIHWR_ESTIMATE)
     if global_mean == 0.0:
         global_mean = 54.0
     if global_std == 0.0:
@@ -189,8 +190,7 @@ def deck_features(
         # rates also carry how well the pair does as a whole, and between
         # builds of different pairs the score over-rewarded that. A card with
         # no overall rate falls back to get_card_rating().
-        stats = card.get("deck_colors", {}).get("All Decks", {})
-        overall = float(stats.get("gihwr") or 0.0)
+        overall = overall_win_rate(card)
         if overall > 30.0:
             return overall
         return get_card_rating(card, [arch_key], metrics, tier_data)

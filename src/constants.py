@@ -111,6 +111,9 @@ DATA_FIELD_GPWR = "gpwr"
 DATA_FIELD_ALSA = "alsa"
 DATA_FIELD_IWD = "iwd"
 DATA_FIELD_ATA = "ata"
+# The advisor's estimate for a card 17Lands shows no win rate for yet. Not a
+# 17Lands number: read it with card_utils.overall_win_rate, never display it.
+DATA_FIELD_GIHWR_ESTIMATE = "gihwr_estimate"
 DATA_FIELD_NGP = "ngp"
 DATA_FIELD_NGOH = "ngoh"
 DATA_FIELD_GIH = "gih"
