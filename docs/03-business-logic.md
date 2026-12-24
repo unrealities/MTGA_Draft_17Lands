@@ -205,10 +205,19 @@ separates a pair's overall level from a card's fit within it. Whole-deck
 prediction and within-pack ranking answer different questions; these results
 do not directly prescribe replacement pick weights.
 
-The tools retain the pre-4.32 shrunk rating under the historical name `engine`
-so committed reports remain reproducible. The current advisor's unshrunk pair
-rate corresponds to the `no-shrinkage` variant, not that historical baseline.
+[DeckScoreFit](../Tools/DeckScoreFit/quality.py) retains the historical
+`engine` and `no-shrinkage` variants to reproduce published reports. The
+pre-4.32 `engine` shrinks the pair rate toward the overall rate for small
+samples. `no-shrinkage` skips that step but still blends 95% of the pair rate
+with 5% of the overall rate. At every pick, the live advisor uses the full pair
+rate if it is positive and has at least 10 samples. Otherwise, it uses the
+overall rate.
 
+The [19-set study](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/simplify-four/experiments/2026-12-23-simplify-four/RESULTS.md)
+tested the pair weighting, IWD bonus, on-lane bonus and curve build removals
+individually and together. Version 4.39 keeps the 1.1× on-lane bonus. The study
+reports model estimates for each individual change and for removing all four.
+It did not measure the exact three changes shipped together in 4.39.
 
 The [joint-removal replay](../experiments/2026-11-15-joint-removals/RESULTS.md)
 compares the combined simplifications with an earlier engine. Its pools used
