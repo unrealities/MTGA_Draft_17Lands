@@ -7,7 +7,7 @@ from math import comb, exp
 
 from src import constants
 from src.advisor.mana_base import ManaSourceAnalyzer
-from src.card_utils import overall_win_rate
+from src.card_utils import overall_win_rate, pair_win_rate
 from src.utils import normalize_color_string
 from src.sealed_logic import HeuristicEvaluator
 
@@ -46,7 +46,7 @@ def get_card_rating(card, colors, metrics=None, tier_data=None):
     arch_key = normalize_color_string(
         "".join(colors) if len(colors) <= 2 else "".join(colors[:2])
     )
-    arch_wr = float(stats.get(arch_key, {}).get("gihwr") or 0.0)
+    arch_wr = pair_win_rate(card, arch_key)
 
     if arch_wr > 30.0 and global_wr > 30.0:
         return (arch_wr * 0.7) + (global_wr * 0.3)

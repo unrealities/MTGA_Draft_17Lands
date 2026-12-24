@@ -12,7 +12,7 @@ from typing import List, Dict, Any, Tuple
 from src.advisor.schema import Recommendation
 from src.advisor.deck_value import marginal_values
 from src import constants
-from src.card_utils import get_functional_cmc, overall_win_rate
+from src.card_utils import get_functional_cmc, overall_win_rate, pair_win_rate
 from src.advisor.mana_base import is_castable
 from src.mana_cost import off_color_requirements
 from src.utils import normalize_color_string
@@ -347,16 +347,11 @@ class DraftAdvisor:
             return 0.0
 
     def _calculate_base_score(self, card: Dict) -> float:
-        """The card's win rate in the lane's pair, or its overall one when the
-        pair has too few games, on the score scale."""
+        """The card's win rate in the lane's pair, or its overall one when it has
+        none there, on the score scale."""
         try:
-            stats = card.get("deck_colors", {})
-            global_wr = overall_win_rate(card)
-            arch_stats = stats.get(self.main_archetype, {})
-            arch_wr = float(arch_stats.get("gihwr", global_wr))
-            samples = int(arch_stats.get("samples", 0))
             return self._score_from_wr(
-                arch_wr if arch_wr > 0 and samples >= 10 else global_wr
+                pair_win_rate(card, self.main_archetype) or overall_win_rate(card)
             )
         except:
             return 0.0
