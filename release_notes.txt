@@ -1,16 +1,17 @@
 ===================== RELEASE NOTES 4.39 =====================
-* [Draft Advisor] Once you have a leading color pair, picks use the card's full win rate in that pair when at least 10 samples support it. From pack two, off-color cards get a single penalty. Spells with two or more off-color mana symbols still get a steeper penalty when fixing is scarce (#309, #322).
-* [Draft Advisor] Pick scores still consider how much a card improves your deck. The Advisor drops the separate bonuses for creatures, removal, fixing, two-drops and high IWD. It also builds fewer candidate decks per pick. Sealed Studio keeps its curve build (#320, #323, #324).
-* [Sets] If 17Lands or Scryfall returns an incomplete set list, the app keeps your last good list and retries at the next start. A successful refresh fills in missing dates and formats while preserving custom set mappings (#321).
-* [Updates] The app reads the version from the GitHub release tag and identifies the download for your operating system regardless of file order (#325).
+* [Draft Advisor] Once you have a leading color pair, picks use the card's full win rate in that pair when at least 10 samples support it. From pack two, off-color cards get a single penalty. Spells with two or more off-color mana symbols still get a steeper penalty when fixing is scarce (JamesYouL2, #309, #322).
+* [Draft Advisor] Pick scores still consider how much a card improves your deck. The Advisor drops the separate bonuses for creatures, removal, fixing, two-drops and high IWD. It also builds fewer candidate decks per pick. Sealed Studio keeps its curve build (JamesYouL2, #320, #323, #324).
+* [Sets] If either set service is unavailable, the app keeps your last good list and retries at the next start (Chopezzz, #321).
+* [Sets] Incomplete responses also trigger a retry. A successful refresh repairs missing dates and formats, restores rolling Cube dates and keeps custom set mappings (unrealities, #326).
+* [Updates] The app reads the version from the GitHub release tag and identifies the download for your operating system regardless of file order (Chopezzz, #325).
 
 ===================== RELEASE NOTES 4.38 =====================
-* [Deck Builder] Suggestions with identical labels keep distinct builds (#308). Auto-Optimize repeats improving swaps until none of those checked raises Power, with stable tie-breaking (#312, #318).
-* [Mana Simulator] Counts lands that enter tapped when estimating castability (#310).
-* [Performance] Reuses advisor widgets, stops idle table animation and avoids copying nested card statistics (#313, #314, #315).
-* [Draft Logs] Omits account inventory from newly saved draft logs (#316).
-* [Mini Mode] Pick highlights survive alternating row stripes when mana colors are disabled (#317).
-* [Development] Tests use isolated preferences and draft state (#317). Packaged builds exclude unused Pillow ImageMath modules affected by CVE-2026-137940. Existing release tags are not reused for different commits.
+* [Deck Builder] Suggestions with identical labels keep distinct builds (JamesYouL2, #308). Auto-Optimize repeats improving swaps until none of those checked raises Power (JamesYouL2, #312). Stable tie-breaking prevents equal card ratings from stopping optimization early (unrealities, #318).
+* [Mana Simulator] Counts lands that enter tapped when estimating castability (JamesYouL2, #310).
+* [Performance] Reuses advisor widgets, stops idle table animation and avoids copying nested card statistics (Chopezzz, #313, #314, #315).
+* [Draft Logs] Omits account inventory from newly saved draft logs (Chopezzz, #316).
+* [Mini Mode] Pick highlights survive alternating row stripes when mana colors are disabled (unrealities, #317).
+* [Development] Tests use isolated preferences and draft state (unrealities, #317). Packaged builds exclude unused Pillow ImageMath modules affected by CVE-2026-137940. Existing release tags are not reused for different commits (unrealities, #319).
 
 ===================== RELEASE NOTES 4.37 =====================
 * [Deck Builder] Suggest Deck keeps Safe Core in Power order. A higher-scoring splash deck can now appear first (JamesYouL2, #302).

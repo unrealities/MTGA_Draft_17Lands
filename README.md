@@ -290,8 +290,10 @@ The Python dependency audit remains blocking. Pillow 13.0.0 has an upstream [Ima
    - **Major Bump (+1.0):** `poetry run python bump_version.py major`
    - **Manual Set:** `poetry run python bump_version.py --set 4.50`
 2. The script updates `src/constants.py`, `builder/Installer.iss` and `pyproject.toml`, prepends a placeholder to `release_notes.txt`, and asks: `Would you like to automatically commit and push these changes to your branch? (y/N)`.
-3. Choose `N` to review the changes first. Replace the release-note placeholder with the changes since the previous release, update the README version summary and the current version in `docs/00-system-overview.md`, then commit and push the release branch. Choosing `y` immediately commits and pushes only the files updated by the script; documentation edits still need a separate commit.
-4. Validate the release branch as described above, then merge your Pull Request into your main branch. The release publishes automatically only after the full tests and all three platform builds and smoke tests pass.
+3. Choose `N` to review the changes first. Choosing `y` immediately commits and pushes only the files updated by the script. Documentation edits still need a separate commit.
+4. Replace the release-note placeholder with the changes since the previous release. Credit each change with the contributor's GitHub username and PR number, for example `(Chopezzz, #321)`. Give follow-up fixes their own credit when the authors differ.
+5. Update the README version summary and the current version in `docs/00-system-overview.md`, then commit and push the release branch.
+6. Validate the release branch as described above, then merge your Pull Request into your main branch. The release publishes automatically only after the full tests and all three platform builds and smoke tests pass.
 
 Merging without a version bump replaces the downloads on the existing release after validation. Bump the version to preserve the previous downloads. The Linux build runs `--smoke-ui` under Xvfb to check Tk initialization, a themed combobox and Pillow image rendering in the packaged executable.
 
