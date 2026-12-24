@@ -22,8 +22,6 @@ logger = logging.getLogger(__name__)
 
 class DraftAdvisor:
     TOTAL_PICKS = 45
-    TARGET_EARLY_PLAYS = 7
-    TARGET_HARD_REMOVAL = 3
     BOMB_Z_SCORE = 1.5
     OFF_COLOR_MULTIPLIER = 0.3
     IWD_PREMIUM_THRESHOLD = 4.5
@@ -50,6 +48,9 @@ class DraftAdvisor:
     # scores. Replaying 19 sets with ratings held out from the judge, weight 1
     # raised the simulated decks' win rate by 0.8 points (45 SEs) and left how
     # well picks match drafters' unchanged.
+    # Nothing else asks what the pool is short of. Multipliers for creatures,
+    # removal, 2-drops and fixing were removed once this was added: the decks
+    # drafted without them were as good.
     DECK_VALUE_WEIGHT = 1.0
     DOUBLE_PIP_REASON = "Uncastable (Double Pip)"
     # The last pick's values: the app refreshes advice more than once a pick.
@@ -167,14 +168,7 @@ class DraftAdvisor:
                 if cast_reason:
                     reasons.append(cast_reason)
 
-                # --- STEP 5: Composition & Synergies ---
-                role_mult, role_reason = self._calculate_composition_bonus(
-                    card, pack_number
-                )
-                if role_reason:
-                    reasons.append(role_reason)
-
-                # --- STEP 6: Wheel chance (shown, not scored) ---
+                # --- STEP 5: Wheel chance (shown, not scored) ---
                 rank_in_pack = pack_ranks.get(name, 99)
                 wheel_pct = self._wheel_chance(
                     card, safe_pick, rank_in_pack,
@@ -184,9 +178,7 @@ class DraftAdvisor:
                 )
 
                 # === MASTER ALGORITHM ===
-                final_score = (
-                    (base_score + power_bonus) * cast_mult * role_mult
-                )
+                final_score = (base_score + power_bonus) * cast_mult
 
                 is_basic_land = name in constants.BASIC_LANDS or (
                     "Basic" in card.get("types", []) and "Land" in card.get("types", [])
@@ -329,97 +321,15 @@ class DraftAdvisor:
         return main_colors[:3], color_counts
 
     def _analyze_pool(self) -> Dict[str, Any]:
-        early_plays, hard_removal_count, fixing_count = 0, 0, 0
-        off_color_playables = 0
-        creature_count = 0
-
+        fixing_count = 0
         for c in self.pool:
             try:
-                cmc, tags = get_functional_cmc(c), c.get("tags", [])
-                colors = c.get("colors", [])
-                types = c.get("types", [])
-
-                if "Creature" in types:
-                    creature_count += 1
-                    if cmc <= 2:
-                        early_plays += 1
-
-                if "removal" in tags:
-                    hard_removal_count += 1
-                    if cmc <= 2 and "Creature" not in types:
-                        early_plays += 1
-                if "fixing_ramp" in tags or ("Land" in types and len(colors) > 1):
+                is_dual = "Land" in c.get("types", []) and len(c.get("colors", [])) > 1
+                if "fixing_ramp" in c.get("tags", []) or is_dual:
                     fixing_count += 1
-
-                wr = float(
-                    c.get("deck_colors", {}).get("All Decks", {}).get("gihwr", 0.0)
-                )
-
-                is_off_color = False
-                if self.main_colors and colors:
-                    is_off_color = not is_castable(c, self.main_colors)
-
-                if is_off_color and wr > (self.global_mean - self.global_std):
-                    off_color_playables += 1
             except:
                 continue
-        return {
-            "early_plays": early_plays,
-            "hard_removal_count": hard_removal_count,
-            "fixing_count": fixing_count,
-            "off_color_playables": off_color_playables,
-            "creature_count": creature_count,
-        }
-
-    def _calculate_composition_bonus(self, card: Dict, pack: int) -> Tuple[float, str]:
-        tags, cmc = card.get("tags", []), get_functional_cmc(card)
-        types = card.get("types", [])
-
-        # 1. Creature Quota Check
-        if pack >= 2 and "Creature" in types:
-            projected_creatures = self.pool_metrics["creature_count"] * (
-                self.TOTAL_PICKS / max(1, len(self.pool))
-            )
-            if projected_creatures < 13:
-                return 1.25, "Critical: Needs Creatures"
-
-        # 2. Fixing Hunger
-        if "Land" in types or "fixing_ramp" in tags:
-            off_color_playables = self.pool_metrics.get("off_color_playables", 0)
-            fixing_count = self.pool_metrics.get("fixing_count", 0)
-
-            if (
-                pack >= 2
-                and off_color_playables > 0
-                and fixing_count <= off_color_playables
-            ):
-                return 1.4, "Critical: Needs Fixing"
-
-            return 1.0, ""
-
-        # 3. Removal Check
-        if (
-            "removal" in tags
-            and pack >= 2
-            and self.pool_metrics["hard_removal_count"] < self.TARGET_HARD_REMOVAL
-        ):
-            return 1.3, "Critical: Needs Removal"
-
-        # 4. Early Interaction
-        if cmc <= 2 and ("Creature" in types or "removal" in tags):
-            projected = self.pool_metrics["early_plays"] * (
-                self.TOTAL_PICKS / max(1, len(self.pool))
-            )
-            if projected < self.TARGET_EARLY_PLAYS:
-                return (
-                    (
-                        1.0 + min(0.5, (self.TARGET_EARLY_PLAYS - projected) * 0.15),
-                        "Critical: Needs 2-Drops",
-                    )
-                    if pack >= 2
-                    else (1.1, "Curve Foundation")
-                )
-        return 1.0, ""
+        return {"fixing_count": fixing_count}
 
     def _calculate_castability_v5(self, card: Dict, pack: int) -> Tuple[float, str]:
         off_color = off_color_requirements(card, self.main_colors[:2])
