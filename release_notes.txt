@@ -1,3 +1,9 @@
+===================== RELEASE NOTES 4.39 =====================
+* [Draft Advisor] Once you have a leading color pair, picks use the card's full win rate in that pair when at least 10 samples support it. From pack two, off-color cards get a single penalty. Spells with two or more off-color mana symbols still get a steeper penalty when fixing is scarce (#309, #322).
+* [Draft Advisor] Pick scores still consider how much a card improves your deck. The Advisor drops the separate bonuses for creatures, removal, fixing, two-drops and high IWD. It also builds fewer candidate decks per pick. Sealed Studio keeps its curve build (#320, #323, #324).
+* [Sets] If 17Lands or Scryfall returns an incomplete set list, the app keeps your last good list and retries at the next start. A successful refresh fills in missing dates and formats while preserving custom set mappings (#321).
+* [Updates] The app reads the version from the GitHub release tag and identifies the download for your operating system regardless of file order (#325).
+
 ===================== RELEASE NOTES 4.38 =====================
 * [Deck Builder] Suggestions with identical labels keep distinct builds (#308). Auto-Optimize repeats improving swaps until none of those checked raises Power, with stable tie-breaking (#312, #318).
 * [Mana Simulator] Counts lands that enter tapped when estimating castability (#310).

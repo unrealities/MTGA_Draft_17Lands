@@ -2,7 +2,7 @@
 
 Magic: The Gathering Arena draft tool that utilizes 17Lands data.
 
-**Version 4.38.** Auto-Optimize keeps improving your deck in one press. The mana simulator accounts for tapped lands, Mini Mode preserves pick highlights, and advisor refreshes do less work. See the [release notes](release_notes.txt).
+**Version 4.39.** The Draft Advisor uses your color pair's win rates consistently across picks and builds fewer candidate decks per pick. Incomplete set downloads retry at the next start. Update checks now read the version from the release tag. See the [release notes](release_notes.txt).
 
 **This application will automatically support new sets as soon as the sets are released on Arena _and_ the data is available on the [17Lands card ratings](https://www.17lands.com/card_ratings) page.**
 
