@@ -13,6 +13,7 @@ from src.advisor.schema import Recommendation
 from src.advisor.deck_value import marginal_values
 from src import constants
 from src.card_utils import get_functional_cmc
+from src.advisor.mana_base import is_castable
 from src.mana_cost import off_color_requirements
 from src.utils import normalize_color_string
 
@@ -124,13 +125,17 @@ class DraftAdvisor:
 
                 # --- STEP 3: Lane ---
                 # The card's win rate in the lane's pair is already the base
-                # score; say so when it moved the card noticeably.
+                # score; say so when it moved the card noticeably, then
+                # favor cards in the lane's colors.
                 arch_points = base_score - self._score_from_wr(raw_gihwr)
                 if abs(arch_points) >= self.ARCH_REASON_POINTS:
                     word = "Better" if arch_points > 0 else "Worse"
                     reasons.append(
                         f"{word} in {self.main_archetype} ({arch_points:+.1f})"
                     )
+                is_on_lane = is_castable(card, self.main_colors)
+                if len(self.main_colors) >= 2 and is_on_lane:
+                    base_score *= 1.1
 
                 # --- STEP 4: Castability (Pip-Sensitive Discipline & Premium Splashing) ---
                 cast_mult, cast_reason = self._calculate_castability_v5(card, pack_number)

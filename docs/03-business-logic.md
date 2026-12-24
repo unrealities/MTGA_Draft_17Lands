@@ -32,11 +32,9 @@ Instead of evaluating a card globally (e.g., its win rate across all 17Lands use
 ## 4. Color Commitment and Castability
 
 Since 4.33, Pack 1 has no off-color castability penalty, including late picks
-and gold cards. The pair's win rate still influences scores. Cards
-castable in the detected lane no longer get a bonus (`1.1x` through 4.38).
-In simulated drafts of 1,000 17Lands drafts in each of 19 sets, decks came
-out about as good without it: -0.004 win rate points on the deck score and
--0.009 on a second model of deck strength.
+and gold cards. The pair's win rate and a flat `1.1x` bonus for cards
+castable in the detected lane still influence scores. The larger `1.3x`
+on-lane bonus for a short Pack 3 pool is removed.
 
 From Pack 2 onward, the top two lane colors define off-color requirements.
 Off-color cards receive `0.3x` ("Off-Color"), with one exception: a card with
