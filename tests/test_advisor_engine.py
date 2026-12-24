@@ -90,24 +90,21 @@ def test_calculate_castability_v5(mock_metrics):
     advisor.pool_metrics = {"fixing_count": 0}
 
     # On lane card
-    mult, _ = advisor._calculate_castability_v5(
-        {"colors": ["W"]}, pack=2, pick=1, z_score=0.0
-    )
-    assert mult == 1.0
+    assert advisor._calculate_castability_v5({"colors": ["W"]}, pack=2) == (1.0, "")
 
-    # Off lane card, double pip (uncastable)
-    mult, _ = advisor._calculate_castability_v5(
-        {"colors": ["B"], "mana_cost": "{B}{B}"}, pack=2, pick=1, z_score=0.0
-    )
-    assert mult == 0.01
-
-    # Splashable bomb
-    mult, _ = advisor._calculate_castability_v5(
-        {"colors": ["R"], "mana_cost": "{R}"}, pack=2, pick=1, z_score=2.0
-    )
-
-    # Without fixing in the pool, it's heavily penalized even if it's a bomb
-    assert mult == 0.05
+    # Off lane: one multiplier from pack 2, unless a double pip lacks fixing
+    single = {"colors": ["R"], "mana_cost": "{3}{R}"}
+    double = {"colors": ["R"], "mana_cost": "{3}{R}{R}"}
+    for pack in (2, 3):
+        for fixing, expected in (
+            (0, (0.01, "Uncastable (Double Pip)")),
+            (1, (0.01, "Uncastable (Double Pip)")),
+            (2, (0.3, "Off-Color")),
+            (3, (0.3, "Off-Color")),
+        ):
+            advisor.pool_metrics = {"fixing_count": fixing}
+            assert advisor._calculate_castability_v5(single, pack) == (0.3, "Off-Color")
+            assert advisor._calculate_castability_v5(double, pack) == expected
 
 
 def test_wheel_chance(mock_metrics):
@@ -400,13 +397,12 @@ def test_fixing_gets_no_bonus_without_a_need(mock_metrics, pack):
 def test_pack_one_has_no_off_color_penalty(mock_metrics):
     advisor = DraftAdvisor(mock_metrics, [])
     advisor.main_colors = ["W", "U"]
-    for pick in (1, 9, 14):
-        for cost in ("{1}{B}", "{B}{R}", "{B}{B}"):
-            card = {"colors": ["B"], "mana_cost": cost}
-            assert advisor._calculate_castability_v5(card, 1, pick, 0.0) == (1.0, "")
-    # From pack 2 it applies as before.
+    for cost in ("{1}{B}", "{B}{R}", "{B}{B}"):
+        card = {"colors": ["B"], "mana_cost": cost}
+        assert advisor._calculate_castability_v5(card, 1) == (1.0, "")
+    # From pack 2 it applies.
     card = {"colors": ["B"], "mana_cost": "{1}{B}"}
-    assert advisor._calculate_castability_v5(card, 2, 1, 0.0) == (0.05, "Off-Color")
+    assert advisor._calculate_castability_v5(card, 2) == (0.3, "Off-Color")
 
 
 # --- Value to the deck (DraftAdvisor._add_deck_value) ---
@@ -553,6 +549,48 @@ def test_deck_value_cannot_promote_a_basic_land(mock_metrics, deck_values):
     forest = next(r for r in recs if r.card_name == "Forest")
     assert forest.contextual_score == 0
     assert forest.reasoning == ["Basic Land (Skip)"]
+
+
+@pytest.mark.parametrize("pack_number", [2, 3])
+@pytest.mark.parametrize("fixers, excluded", [(0, True), (1, True), (2, False)])
+def test_deck_value_skips_double_pips_without_two_fixers(
+    mock_metrics, deck_values, monkeypatch, pack_number, fixers, excluded
+):
+    """However much the deck would gain, an unfixed double pip keeps its score."""
+    _, values = deck_values
+    values.update({"Alpha": 0.0, "Beta": 1.0, "Single": 5.0, "Double": 50.0})
+    pack = DECK_VALUE_PACK[:2] + [
+        _card("Single", "R", 65.0),
+        dict(_card("Double", "R", 65.0), mana_cost="{1}{R}{R}"),
+    ]
+    pool = [_card(f"{c}{i}", c, 60.0) for c in "WU" for i in range(8)] + [
+        {
+            "name": f"Dual {i}",
+            "colors": ["W", "U"],
+            "types": ["Land"],
+            "deck_colors": {"All Decks": {"gihwr": 55.0}},
+        }
+        for i in range(fixers)
+    ]
+
+    def advise(weight):
+        monkeypatch.setattr(DraftAdvisor, "DECK_VALUE_WEIGHT", weight)
+        advisor = DraftAdvisor(mock_metrics, pool)
+        assert set(advisor.main_colors[:2]) == {"W", "U"}
+        assert advisor.pool_metrics["fixing_count"] == fixers
+        recs = advisor.evaluate_pack(pack, 3, current_pack=pack_number)
+        return {r.card_name: r for r in recs}
+
+    without, with_value = advise(0.0), advise(1.0)
+    double = with_value["Double"]
+    moved = double.contextual_score != without["Double"].contextual_score
+    assert moved != excluded
+    assert (DraftAdvisor.DOUBLE_PIP_REASON in double.reasoning) == excluded
+    assert ("Off-Color" in double.reasoning) != excluded
+    if excluded:
+        assert double.contextual_score == min(r.contextual_score for r in with_value.values())
+        # The other off-color card still gets its deck value.
+        assert with_value["Single"].contextual_score > without["Single"].contextual_score
 
 
 def test_deck_value_invalidates_after_in_place_edits(mock_metrics, deck_values):
