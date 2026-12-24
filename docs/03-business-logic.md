@@ -23,15 +23,16 @@ The engine does not "lock in" colors based on the first few picks. It uses recen
 Instead of evaluating a card globally (e.g., its win rate across all 17Lands users), the engine identifies your leading "Color Pair" (e.g., Blue-Black/UB) and prioritizes data for that specific pairing.
 
 - **Gravity Logic:** The engine scores all 10 possible color pairs based on the weighted power of cards in your pool and the presence of "Gold" cards that reward specific pairs.
-- **Progressive Weighting:** Once your pool has a leading pair, a card's score is its Global GIHWR plus a weight times how much better (or worse) it does in that pair. The weight rises through each pack, from 0.65 at the first pick to 1.21 at the 13th, the last choice in a 14-card pack; it stops growing at the 15th, at 1.3. In Pick-Two drafts, where each pick takes two cards, pick N weighs like pick 2N − 1, when as many cards have left the pack. Since 4.32, a positive pair win rate with at least 10 samples counts in full; otherwise the overall rate is used. The previous shrinkage toward the overall rate below 1,000 samples is removed. The supporting replay used whole-format data, so it does not establish how this behaves during a new set's first days.
-- **Counted once:** The pair's win rate enters the score only through this weighting; there is no separate bonus for cards that do better in the pair than overall. When the weighting moves a card's score by 5 points or more (a third of a standard deviation), its reasons say so, for example **Better in UB (+6.2)** or **Worse in UB (-5.4)**.
+- **Pair win rate:** Once your pool has a leading pair, a card scores at its GIH WR in that pair if it has at least 10 samples there, and at its overall GIH WR otherwise. This is the same at every pick, in Pick-Two drafts too. The rate isn't shrunk toward the overall one for having few games. The supporting replays used whole-format data, so they don't establish how this behaves during a new set's first days.
+- **Removed ramp (after 4.38):** The pair's edge over the overall rate used to be weighted 0.65 at a pack's first pick, rising to 1.3 at the 15th. In simulated drafts of 1,000 17Lands drafts in each of 19 sets, decks came out as good without the ramp: -0.004 win rate points on the deck score and -0.001 on a second model of deck strength.
+- **Counted once:** The pair's win rate enters the score only through this base score; there is no separate bonus for cards that do better in the pair than overall. When the pair's rate moves a card's score by 5 points or more (a third of a standard deviation), its reasons say so, for example **Better in UB (+6.2)** or **Worse in UB (-5.4)**.
 
 ---
 
 ## 4. Color Commitment and Castability
 
 Since 4.33, Pack 1 has no off-color castability penalty, including late picks
-and gold cards. Pair-performance weighting and a flat `1.1x` bonus for cards
+and gold cards. The pair's win rate and a flat `1.1x` bonus for cards
 castable in the detected lane still influence scores. The larger `1.3x`
 on-lane bonus for a short Pack 3 pool is removed.
 
@@ -79,9 +80,6 @@ Modern Limited is dictated by "Mana Velocity" and "Mana Stability."
 ## 6. Wheel Chance (Shown, Not Scored)
 
 The engine estimates each card's chance of coming back from its ALSA and its rank in the pack, and shows it in the Wheel column. It doesn't change the card's score. Packs with fewer than 9 cards, and picks 9 and later, show no chance. The existing curves assume eight-player, one-card picks: Pick-Two and other pod sizes show no percentage until a suitable model exists. This does not disable the scanner's pack-return tracker.
-
-In Pick-Two, archetype weighting uses pick `2N - 1` for passing round `N`,
-so weighting advances with cards removed. Pack 1 has no off-color penalty.
 
 Replays of 15,000 17Lands drafts showed that value over replacement, the late-signal bonus, the wheel multiplier, the signal tie-breaker and the pack 3 deck-improvement bonus didn't change the advisor's picks or how following it related to winning, so the engine no longer uses them (v4.28). The Open Lanes panel still shows lane signals.
 
