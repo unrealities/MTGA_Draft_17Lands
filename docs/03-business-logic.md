@@ -210,9 +210,9 @@ do not directly prescribe replacement pick weights.
 `engine` and `no-shrinkage` variants to reproduce published reports. The
 pre-4.32 `engine` shrinks the pair rate toward the overall rate for small
 samples. `no-shrinkage` skips that step but still blends 95% of the pair rate
-with 5% of the overall rate. At every pick, the live advisor uses the full pair
-rate if it is positive and has at least 10 samples. Otherwise, it uses the
-overall rate.
+with 5% of the overall rate. At every pick, the live advisor counts a pair
+rate from n games by n / (n + 1,000) and the overall rate for the rest
+(section 3).
 
 The [19-set study](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/simplify-four/experiments/2026-12-23-simplify-four/RESULTS.md)
 tested the pair weighting, IWD bonus, on-lane bonus and curve build removals
