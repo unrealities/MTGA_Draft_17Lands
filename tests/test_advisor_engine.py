@@ -230,8 +230,24 @@ def test_evaluate_pack_elite_detection(mock_metrics):
 
     assert len(recs) == 4
     assert recs[0].card_name == "Bomb"
-    # Elite designation triggers because Z-score > 1.5, IWD > 4.5, and it is on-color
+    # Elite designation triggers because Z-score > 1.5 and it is on-color
     assert recs[0].is_elite is True
+
+
+def test_iwd_does_not_change_a_score(mock_metrics):
+    """Two cards that differ only in IWD score the same."""
+
+    def card(name, gihwr, iwd):
+        return {"name": name, "colors": ["G"], "types": ["Creature"], "cmc": 3, "mana_cost": "{2}{G}",
+                "deck_colors": {"All Decks": {"gihwr": gihwr, "iwd": iwd}}}
+
+    pack = [card("High", 66.0, 9.0), card("Low", 66.0, 0.0)]
+    pack += [card(f"Filler {i}", 52.0, 0.0) for i in range(6)]
+    recs = {r.card_name: r for r in DraftAdvisor(mock_metrics, []).evaluate_pack(pack, 1)}
+
+    assert recs["High"].z_score > 1.0
+    assert recs["High"].contextual_score == recs["Low"].contextual_score
+    assert recs["High"].reasoning == recs["Low"].reasoning
 
 
 def _white_blue_advisor(metrics):
