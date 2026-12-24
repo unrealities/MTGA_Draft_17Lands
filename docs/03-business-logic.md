@@ -36,11 +36,33 @@ castable in the detected lane still influence scores. The larger `1.3x`
 on-lane bonus for a short Pack 3 pool is removed.
 
 From Pack 2 onward, the top two lane colors define off-color requirements.
-Unsupported off-color cards receive `0.05x` in Pack 2 and `0.01x` in Pack 3.
-Double off-color pips with fewer than two fixing cards receive `0.01x`.
-Supported single-pip splashes receive `0.3x`; qualifying bombs and premium
-removal have separate splash allowances. Hybrid requirements are checked per
-symbol, as described in [hybrid-mana.md](hybrid-mana.md).
+Off-color cards receive `0.3x` ("Off-Color"), with one exception: a card with
+two or more off-color pips, when the pool has fewer than two fixing cards,
+receives `0.01x` ("Uncastable (Double Pip)") and no value to the deck
+(section 9). A card without a printed cost counts as one pip. Hybrid
+requirements are checked per symbol, as described in
+[hybrid-mana.md](hybrid-mana.md).
+
+The `0.3x` replaces `0.05x` in Pack 2, `0.01x` in Pack 3 and the `0.3x`–`0.45x`
+splash allowances for bombs, premium removal and cards with specific fixing.
+Value to the deck prices splashes itself. The double-pip rule is unchanged
+from 4.36.
+
+**Evidence:** both advisors drafted 500 fresh drafts in each of 19 sets, and
+the decks were graded on ratings from other games. Against 4.36, these rules
+changed the average deck by +0.002 win-rate points (SE 0.006) on the deck score
+and +0.003 (SE 0.007) on a judge that also counts creatures and removal: no
+measurable difference. Rank regret did not change measurably (+0.8 SE). Every
+set passed the study's per-set check, which fails a set only when both judges'
+95% upper bounds are below −0.05 points. That does not mean every set improved:
+the deck score's estimate was below zero in 10 of the 19 sets.
+
+Dropping the double-pip rule as well read slightly higher (+0.011 and +0.028),
+but an unfixed double-pip card then topped 0.33% of drafters' packs from
+Pack 2, against 0.02% with the rule and in 4.36. The rule stays, to keep
+hard-to-cast cards off the top of live advice. The `0.3x` is tested only with
+value to the deck: without it, an off-color bomb in Pack 2 or 3 is marked down
+less than before.
 
 ---
 

@@ -13,7 +13,7 @@ from src.advisor.schema import Recommendation
 from src.advisor.deck_value import marginal_values
 from src import constants
 from src.card_utils import get_functional_cmc
-from src.advisor.mana_base import count_fixing, is_castable
+from src.advisor.mana_base import is_castable
 from src.mana_cost import off_color_requirements
 from src.utils import normalize_color_string
 
@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 class DraftAdvisor:
     TOTAL_PICKS = 45
     BOMB_Z_SCORE = 1.5
+    OFF_COLOR_MULTIPLIER = 0.3
     IWD_PREMIUM_THRESHOLD = 4.5
     # Score a card at its overall win rate plus a weight times how much better
     # it does in the current archetype. The weight starts at ARCH_WEIGHT_START
@@ -78,7 +79,6 @@ class DraftAdvisor:
         self.active_colors = self.main_colors
 
         # 3. Analyze Pool Needs
-        self.fixing_map = count_fixing(self.pool)
         self.pool_metrics = self._analyze_pool()
 
     def evaluate_pack(
@@ -164,9 +164,7 @@ class DraftAdvisor:
                     base_score *= 1.1
 
                 # --- STEP 4: Castability (Pip-Sensitive Discipline & Premium Splashing) ---
-                cast_mult, cast_reason = self._calculate_castability_v5(
-                    card, pack_number, effective_pick, z_score
-                )
+                cast_mult, cast_reason = self._calculate_castability_v5(card, pack_number)
                 if cast_reason:
                     reasons.append(cast_reason)
 
@@ -333,62 +331,19 @@ class DraftAdvisor:
                 continue
         return {"fixing_count": fixing_count}
 
-    def _calculate_castability_v5(
-        self, card: Dict, pack: int, pick: int, z_score: float
-    ) -> Tuple[float, str]:
-        top_2_lane = self.main_colors[:2]
-
-        off_color = off_color_requirements(card, top_2_lane)
-        is_on_lane = not off_color
-        # Without a printed cost the pip count is unknown; keep the one-pip guess.
-        off_color_pips = len(off_color) if card.get("mana_cost") else min(1, len(off_color))
-
+    def _calculate_castability_v5(self, card: Dict, pack: int) -> Tuple[float, str]:
+        off_color = off_color_requirements(card, self.main_colors[:2])
         # Pack 1 has no off-color penalty: the lane is still forming.
-        if pack == 1:
+        if pack == 1 or not off_color:
             return 1.0, ""
-
-        if not is_on_lane:
-            if (
-                pack >= 2
-                and off_color_pips >= 2
-                and self.pool_metrics["fixing_count"] < 2
-            ):
-                return 0.01, self.DOUBLE_PIP_REASON
-
-            # AND across symbols, OR within each hybrid symbol. A payable
-            # hybrid elsewhere cannot excuse an unrelated solid off-color pip.
-            has_specific_fixing = all(
-                any(self.fixing_map.get(c, 0) > 0 for c in options)
-                for options in off_color
-            )
-
-            is_premium_removal = "removal" in card.get("tags", []) and z_score >= 1.0
-
-            # Allow premium 1-for-1s to be splashed just like game-winning bombs
-            if z_score >= self.BOMB_Z_SCORE or is_premium_removal:
-                if off_color_pips == 1:
-                    if has_specific_fixing or self.pool_metrics["fixing_count"] >= (
-                        4 if pack == 3 else 3
-                    ):
-                        reason = (
-                            "Bomb Splash"
-                            if z_score >= self.BOMB_Z_SCORE
-                            else "Premium Removal Splash"
-                        )
-                        return (0.35 if pack == 3 else 0.45), reason
-                elif (
-                    off_color_pips == 2
-                    and get_functional_cmc(card) >= 5
-                    and z_score >= self.BOMB_Z_SCORE
-                ):
-                    if self.pool_metrics["fixing_count"] >= 4:
-                        return 0.30, "Greedy Bomb Splash"
-
-            if off_color_pips == 1 and has_specific_fixing:
-                return 0.3, "Splashable"
-
-            return 0.01 if pack == 3 else 0.05, "Off-Color"
-        return 1.0, ""
+        # Without a printed cost the pip count is unknown; keep the one-pip guess.
+        pips = len(off_color) if card.get("mana_cost") else 1
+        if pips >= 2 and self.pool_metrics["fixing_count"] < 2:
+            return 0.01, self.DOUBLE_PIP_REASON
+        # One multiplier for every other off-color card. With deck value in the
+        # score, simulated drafts end with decks about as good as under the
+        # splash and fixing rules it replaced (19 sets, 500 drafts each).
+        return self.OFF_COLOR_MULTIPLIER, "Off-Color"
 
     def _wheel_chance(
         self,
