@@ -12,7 +12,7 @@ from typing import List, Dict, Any, Tuple
 from src.advisor.schema import Recommendation
 from src.advisor.deck_value import marginal_values
 from src import constants
-from src.card_utils import get_functional_cmc
+from src.card_utils import get_functional_cmc, overall_win_rate
 from src.advisor.mana_base import is_castable
 from src.mana_cost import off_color_requirements
 from src.utils import normalize_color_string
@@ -37,6 +37,7 @@ class DraftAdvisor:
     # removal, 2-drops and fixing were removed once this was added: the decks
     # drafted without them were as good.
     DECK_VALUE_WEIGHT = 1.0
+    ESTIMATE_REASON = "Win rate estimated from average pick"
     DOUBLE_PIP_REASON = "Uncastable (Double Pip)"
     # The last pick's values: the app refreshes advice more than once a pick.
     _deck_value_memo = (None, None, None)
@@ -46,9 +47,7 @@ class DraftAdvisor:
         self.pool = taken_cards or []
 
         # 1. Base statistical baselines
-        self.global_mean, self.global_std = self.metrics.get_metrics(
-            "All Decks", "gihwr"
-        )
+        self.global_mean, self.global_std = self.metrics.get_metrics("All Decks", constants.DATA_FIELD_GIHWR_ESTIMATE)
         if self.global_mean <= 0:
             self.global_mean = 54.0
         if self.global_std <= 0:
@@ -82,9 +81,7 @@ class DraftAdvisor:
         pack_wrs = []
         for c in pack_cards:
             try:
-                wr = float(
-                    c.get("deck_colors", {}).get("All Decks", {}).get("gihwr", 0.0)
-                )
+                wr = overall_win_rate(c)
                 if wr > 0:
                     pack_wrs.append(wr)
             except:
@@ -97,9 +94,7 @@ class DraftAdvisor:
 
         pack_cards_sorted = sorted(
             pack_cards,
-            key=lambda c: float(
-                c.get("deck_colors", {}).get("All Decks", {}).get("gihwr", 0.0) or 0.0
-            ),
+            key=overall_win_rate,
             reverse=True,
         )
         pack_ranks = {
@@ -112,9 +107,12 @@ class DraftAdvisor:
         for card in pack_cards:
             try:
                 name = str(card.get("name", "Unknown")).strip()
-                stats = card.get("deck_colors", {}).get("All Decks", {})
-                raw_gihwr = float(stats.get("gihwr", 0.0))
+                raw_gihwr = overall_win_rate(card)
                 reasons = []
+                if raw_gihwr and not (
+                    card["deck_colors"]["All Decks"].get("gihwr")
+                ):
+                    reasons.append(self.ESTIMATE_REASON)
 
                 # --- STEP 1: Base Score ---
                 base_score = self._calculate_base_score(card)
@@ -254,9 +252,7 @@ class DraftAdvisor:
         for idx, c in enumerate(self.pool):
             try:
                 colors = c.get("colors", [])
-                wr = float(
-                    c.get("deck_colors", {}).get("All Decks", {}).get("gihwr", 0.0)
-                )
+                wr = overall_win_rate(c)
                 if "Land" not in c.get("types", []):
                     for col in colors:
                         color_counts[col] += 1
@@ -355,7 +351,7 @@ class DraftAdvisor:
         pair has too few games, on the score scale."""
         try:
             stats = card.get("deck_colors", {})
-            global_wr = float(stats.get("All Decks", {}).get("gihwr", 0.0))
+            global_wr = overall_win_rate(card)
             arch_stats = stats.get(self.main_archetype, {})
             arch_wr = float(arch_stats.get("gihwr", global_wr))
             samples = int(arch_stats.get("samples", 0))

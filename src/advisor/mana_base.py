@@ -4,6 +4,7 @@ Frank Karsten mathematically-optimized mana base generation and source analysis.
 """
 
 from src import constants
+from src.card_utils import overall_win_rate
 from src.mana_cost import assign_mana_colors, mana_color_demand, off_color_requirements
 
 
@@ -298,7 +299,7 @@ def select_useful_lands(pool, target_colors, metrics=None):
     useful_lands = []
     baseline_wr = 54.0
     if metrics:
-        b, _ = metrics.get_metrics("All Decks", "gihwr")
+        b, _ = metrics.get_metrics("All Decks", constants.DATA_FIELD_GIHWR_ESTIMATE)
         if b > 0:
             baseline_wr = b
 
@@ -314,9 +315,7 @@ def select_useful_lands(pool, target_colors, metrics=None):
         is_universal = any(
             phrase in text for phrase in constants.FIXING_KEYWORDS
         ) or any(fn in name.lower() for fn in constants.FIXING_NAMES)
-        gihwr = float(
-            card.get("deck_colors", {}).get("All Decks", {}).get("gihwr", 0.0)
-        )
+        gihwr = overall_win_rate(card)
 
         if (
             is_universal
@@ -334,9 +333,7 @@ def select_useful_lands(pool, target_colors, metrics=None):
     ]
     if len(colorless_lands) > 2:
         colorless_lands.sort(
-            key=lambda x: float(
-                x.get("deck_colors", {}).get("All Decks", {}).get("gihwr", 0.0)
-            ),
+            key=overall_win_rate,
             reverse=True,
         )
         for c in colorless_lands[2:]:
