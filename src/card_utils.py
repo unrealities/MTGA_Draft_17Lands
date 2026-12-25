@@ -69,11 +69,14 @@ def pair_win_rate(card: dict, colors: str) -> float:
     With few games behind it a pair's rate is mostly luck, so it counts
     n / (n + PAIR_RATE_GAMES) for n games in hand, and the card's overall rate
     counts for the rest. For scoring; show users the 17Lands field.
+    Older datasets keep the count under "gih" instead of "samples".
     """
     stats = card.get(constants.DATA_FIELD_DECK_COLORS, {}).get(colors, {})
     rate = float(stats.get(constants.DATA_FIELD_GIHWR) or 0.0)
     overall = overall_win_rate(card)
     games = stats.get("samples")
+    if games is None:
+        games = stats.get(constants.DATA_FIELD_GIH)
     if not rate or not overall or games is None:
         return rate
     weight = games / (games + PAIR_RATE_GAMES)
