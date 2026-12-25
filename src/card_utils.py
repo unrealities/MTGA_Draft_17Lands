@@ -8,7 +8,55 @@ helpers, so keeping them here breaks the import cycle.
 """
 
 import re
+import statistics
 from src import constants
+
+
+# A card taken one pick earlier on average ends up about 0.25 standard
+# deviations of win rate better, and one taken 4.5th about average. Fitted on
+# DSK, FIN, HOB and SOS (fork branch exp/early-ratings,
+# experiments/2026-12-24-early-ratings).
+ESTIMATE_SDS_PER_PICK = 0.25
+ESTIMATE_AVERAGE_PICK = 4.5
+
+
+def add_win_rate_estimates(card_ratings: dict) -> None:
+    """Estimate a win rate for the cards 17Lands doesn't rate yet, in place.
+
+    17Lands hides a card's win rate until it has 500 games in hand, so in a
+    set's first days most cards have none. Their average pick is already
+    known. The estimate gets a field of its own, so what the app shows as a
+    17Lands win rate stays one.
+    """
+    all_decks, gihwr = constants.FILTER_OPTION_ALL_DECKS, constants.DATA_FIELD_GIHWR
+    rates = {}
+    for card in card_ratings.values():
+        rate = card.get(constants.DATA_FIELD_DECK_COLORS, {}).get(all_decks, {}).get(gihwr)
+        if rate:
+            rates[card.get(constants.DATA_FIELD_NAME)] = rate
+    if len(rates) < 2:
+        return
+    mean, spread = statistics.fmean(rates.values()), statistics.pstdev(rates.values())
+    for card in card_ratings.values():
+        stats = card.get(constants.DATA_FIELD_DECK_COLORS, {}).get(all_decks, {})
+        pick = stats.get(constants.DATA_FIELD_ATA)
+        if stats.get(gihwr) or not pick or "Basic" in card.get("types", []):
+            continue
+        sds = ESTIMATE_SDS_PER_PICK * (ESTIMATE_AVERAGE_PICK - pick)
+        stats[constants.DATA_FIELD_GIHWR_ESTIMATE] = round(mean + spread * sds, 2)
+
+
+def overall_win_rate(card: dict) -> float:
+    """The card's GIH win rate over all decks, or the estimate of it while
+    17Lands shows none, or 0. For scoring; show users the 17Lands field."""
+    stats = card.get(constants.DATA_FIELD_DECK_COLORS, {}).get(
+        constants.FILTER_OPTION_ALL_DECKS, {}
+    )
+    return float(
+        stats.get(constants.DATA_FIELD_GIHWR)
+        or stats.get(constants.DATA_FIELD_GIHWR_ESTIMATE)
+        or 0.0
+    )
 
 
 def get_functional_cmc(card: dict) -> int:

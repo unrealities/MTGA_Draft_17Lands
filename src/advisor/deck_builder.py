@@ -7,7 +7,7 @@ import logging
 from typing import NamedTuple
 
 from src import constants
-from src.card_utils import get_functional_cmc, stack_cards
+from src.card_utils import get_functional_cmc, overall_win_rate, stack_cards
 from src.utils import normalize_color_string
 from src.mana_cost import mana_color_demand, off_color_requirements
 from src.advisor.mana_base import (
@@ -560,9 +560,7 @@ def build_variant_consistency(pool, colors, metrics, tier_data=None):
     total_lands_needed = 40 - len(spells)
     if len(non_basic_lands) > total_lands_needed:
         non_basic_lands.sort(
-            key=lambda x: float(
-                x.get("deck_colors", {}).get("All Decks", {}).get("gihwr", 0.0)
-            ),
+            key=overall_win_rate,
             reverse=True,
         )
         non_basic_lands = non_basic_lands[:total_lands_needed]
@@ -575,7 +573,7 @@ def build_variant_consistency(pool, colors, metrics, tier_data=None):
 
 
 def build_variant_greedy(pool, colors, metrics, tier_data=None):
-    global_mean, global_std = metrics.get_metrics("All Decks", "gihwr")
+    global_mean, global_std = metrics.get_metrics("All Decks", constants.DATA_FIELD_GIHWR_ESTIMATE)
     if global_mean == 0.0:
         global_mean = 54.0
     if global_std == 0.0:
@@ -642,9 +640,7 @@ def build_variant_greedy(pool, colors, metrics, tier_data=None):
     total_lands_needed = 40 - len(deck_spells)
     if len(non_basic_lands) > total_lands_needed:
         non_basic_lands.sort(
-            key=lambda x: float(
-                x.get("deck_colors", {}).get("All Decks", {}).get("gihwr", 0.0)
-            ),
+            key=overall_win_rate,
             reverse=True,
         )
         non_basic_lands = non_basic_lands[:total_lands_needed]
@@ -681,9 +677,7 @@ def build_variant_curve(pool, colors, metrics, tier_data=None):
     total_lands_needed = 40 - len(spells)
     if len(non_basic_lands) > total_lands_needed:
         non_basic_lands.sort(
-            key=lambda x: float(
-                x.get("deck_colors", {}).get("All Decks", {}).get("gihwr", 0.0)
-            ),
+            key=overall_win_rate,
             reverse=True,
         )
         non_basic_lands = non_basic_lands[:total_lands_needed]
@@ -740,9 +734,7 @@ def build_variant_soup(pool, metrics, tier_data=None):
     total_lands_needed = 40 - len(spells)
     if len(non_basic_lands) > total_lands_needed:
         non_basic_lands.sort(
-            key=lambda x: float(
-                x.get("deck_colors", {}).get("All Decks", {}).get("gihwr", 0.0)
-            ),
+            key=overall_win_rate,
             reverse=True,
         )
         non_basic_lands = non_basic_lands[:total_lands_needed]

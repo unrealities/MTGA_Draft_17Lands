@@ -20,6 +20,7 @@ advisor's score, drafts decks the deck score rates higher, on card ratings that
 didn't see the drafts it was judged on, without picking worse cards by rank.
 """
 
+from src import constants
 from src.advisor.deck_builder import (
     build_variant_consistency,
     build_variant_greedy,
@@ -42,7 +43,9 @@ def filler_count(pool_size):
 
 def make_fillers(count, metrics):
     """count average cards that fit any deck: colorless 3-mana creatures."""
-    mean, _ = metrics.get_metrics("All Decks", "gihwr") if metrics else (0.0, 0.0)
+    mean = 0.0
+    if metrics:
+        mean, _ = metrics.get_metrics("All Decks", constants.DATA_FIELD_GIHWR_ESTIMATE)
     gihwr = mean or FILLER_GIHWR_FALLBACK
     return [
         {

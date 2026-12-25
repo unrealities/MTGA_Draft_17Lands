@@ -7,6 +7,9 @@ from src.constants import (
     DATA_FIELD_NAME,
     DATA_FIELD_DECK_COLORS,
     WIN_RATE_OPTIONS,
+    DATA_FIELD_GIHWR,
+    DATA_FIELD_GIHWR_ESTIMATE,
+    FILTER_OPTION_ALL_DECKS,
 )
 
 
@@ -68,6 +71,14 @@ class SetMetrics:
                 self._color_metrics[field][color] = self.generate_color_metrics(
                     color, field, dataset
                 )
+        # For the advisor and the deck builder: the GIH WR of every card they
+        # can score, estimates included (card_utils.overall_win_rate). The
+        # figures shown to users stay those of the cards 17Lands rates.
+        self._color_metrics[DATA_FIELD_GIHWR_ESTIMATE] = {
+            FILTER_OPTION_ALL_DECKS: self.generate_color_metrics(
+                FILTER_OPTION_ALL_DECKS, DATA_FIELD_GIHWR_ESTIMATE, dataset
+            )
+        }
 
     def generate_color_metrics(
         self, color: str, field: str, dataset: Dataset
@@ -105,10 +116,12 @@ class SetMetrics:
                     continue
 
                 color_stats = deck_stats[std_color]
-                if field not in color_stats:
+                if field == DATA_FIELD_GIHWR_ESTIMATE:
+                    val = color_stats.get(DATA_FIELD_GIHWR) or color_stats.get(field, 0.0)
+                elif field not in color_stats:
                     continue
-
-                val = color_stats[field]
+                else:
+                    val = color_stats[field]
                 # Only include valid data points to avoid calculating empty metrics
                 if val != 0.0:
                     unique_gihwr.append(round(val, self._digits))
