@@ -1,6 +1,7 @@
 import gzip
 import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -38,10 +39,10 @@ def write(path, text):
     return str(path)
 
 
-def run(tmp_path, day):
+def run(tmp_path, day, data=None):
     out = [str(tmp_path / "early"), str(tmp_path / "late")]
     early.main(["--games", write(tmp_path / "g", "".join(games())), "--picks", write(tmp_path / "p", "".join(picks())),
-                "--dataset", write(tmp_path / "d", json.dumps(dataset())),
+                "--dataset", write(tmp_path / "d", json.dumps(data or dataset())),
                 "--units", write(tmp_path / "u", json.dumps([{"id": "d0"}])), "--day", str(day), "--out", *out])
     return [early.read(p)["card_ratings"] for p in out]
 
@@ -62,6 +63,19 @@ def test_early_and_late_ratings_share_no_game_nor_the_units(tmp_path, day, rate,
     # 784 later games, all won. Whether the card is rated goes by all 3,136 games.
     assert late["1"]["deck_colors"]["All Decks"]["samples"] == 3136
     assert late["1"]["deck_colors"]["All Decks"]["gihwr"] == 100.0
+
+
+def test_an_older_dataset_gets_the_dumps_rates_too(tmp_path):
+    """The bundled MKM dataset counts games under "gih". No card keeps its own rate."""
+    path = Path(__file__).parents[3] / "tests" / "data" / "MKM_PremierDraft_Data_2024_5_3.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    (eye,) = [c for c in data["card_ratings"].values() if c["name"] == "Private Eye"]
+    assert eye["deck_colors"]["All Decks"]["gihwr"] == 58.75
+    eye["name"] = "Bear"  # the one card in the games above
+    for made, rate in zip(run(tmp_path, 4, data), (64.71, 100.0)):
+        rated = {c["name"]: c["deck_colors"]["All Decks"]["gihwr"] for c in made.values()
+                 if c["deck_colors"]["All Decks"]["gihwr"]}
+        assert rated == {"Bear": rate}
 
 
 def test_average_picks_are_those_days_picks(tmp_path):
