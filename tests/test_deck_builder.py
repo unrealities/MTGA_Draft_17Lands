@@ -443,8 +443,99 @@ def test_decks_with_the_same_label_are_all_kept(sample_pool, mock_metrics, monke
     finally:
         deck_builder.clear_deck_cache()
 
-    assert [d["rating"] for d in results.values()] == [90.0, 80.3, 79.7]
+    ratings = [d["rating"] for label, d in results.items() if "16 Lands" not in label]
+    assert ratings == [90.0, 80.3, 79.7]
     labels = [label for label in updates if label]
     assert len(labels) == len(set(labels)) == 3
     assert labels[1] == "RG Consistent [Est: 5-3] (Power: 80)"
     assert labels[2] == labels[1] + " #2"
+
+
+def _count(cards, land):
+    return sum(c["count"] for c in cards if ("Land" in c["types"]) == land)
+
+
+def _names(cards):
+    return {c["name"]: c["count"] for c in cards if "Basic" not in c["types"]}
+
+
+def test_first_deck_is_also_offered_with_16_lands(sample_pool, mock_metrics):
+    """The second deck is the first with its best unused main-color spell in
+    place of a land."""
+    from src.advisor import deck_builder
+
+    deck_builder.clear_deck_cache()
+    try:
+        results = suggest_deck(sample_pool, mock_metrics, Configuration())
+    finally:
+        deck_builder.clear_deck_cache()
+
+    labels, decks = list(results), list(results.values())
+    assert [i for i, label in enumerate(labels) if "16 Lands" in label] == [1]
+    assert sum("Safe Core" in label for label in labels) == 1
+    first, second = decks[:2]
+    assert (_count(first["deck_cards"], True), _count(first["deck_cards"], False)) == (17, 23)
+    assert (_count(second["deck_cards"], True), _count(second["deck_cards"], False)) == (16, 24)
+    before, after = _names(first["deck_cards"]), _names(second["deck_cards"])
+    (added,) = after.keys() - before.keys()
+    assert added.startswith("Goblin")  # not the blue card
+    assert {n: c for n, c in after.items() if n != added} == before
+    assert added not in _names(second["sideboard_cards"])
+    assert second["build_context"] == first["build_context"]
+    assert second["rating"] == second["build_context"].score(
+        second["deck_cards"], mock_metrics
+    )[0]
+
+
+def _seventeen_lands(sideboard, splash=()):
+    """A red-green deck of 23 spells and 17 lands, as suggest_deck() describes it."""
+    from src.advisor.deck_builder import BuildContext
+
+    def card(name, cost, count=1, wr=56.0):
+        return {
+            "name": name, "types": ["Creature"], "colors": [], "cmc": 2,
+            "mana_cost": cost, "count": count,
+            "deck_colors": {"All Decks": {"gihwr": wr}},
+        }
+
+    def land(name, count, *types):
+        return {"name": name, "types": ["Land", *types], "colors": [], "count": count}
+
+    return {
+        "deck_cards": [
+            card("Bear", "{1}{G}", 12), card("Goblin", "{1}{R}", 11),
+            land("Gruul Gate", 2),
+            land("Forest", 8, "Basic"), land("Mountain", 7, "Basic"),
+        ],
+        "sideboard_cards": [card(*c) for c in sideboard],
+        "build_context": BuildContext(("G", "R") + splash, splash, 42),
+    }
+
+
+def test_16_land_version_adds_a_copy_and_keeps_nonbasics(mock_metrics):
+    """Another copy of a spell in the deck is counted, and nothing passed in changes."""
+    from copy import deepcopy
+    from src.advisor.deck_builder import sixteen_land_version
+
+    # The blue card rates higher, but blue is only a splash.
+    data = _seventeen_lands(
+        [("Bear", "{1}{G}", 2, 56.0), ("Bird", "{1}{U}", 1, 65.0)], splash=("U",)
+    )
+    before = deepcopy(data)
+    deck = sixteen_land_version(data, mock_metrics)
+    assert data == before
+    names = _names(deck)
+    assert names == {"Bear": 13, "Goblin": 11, "Gruul Gate": 2}
+    assert _count(deck, True) == 16
+
+
+def test_no_16_land_version_without_a_spell_or_17_lands(mock_metrics):
+    from src.advisor.deck_builder import sixteen_land_version
+
+    off_color = _seventeen_lands([("Bird", "{1}{U}", 1, 65.0)])
+    assert sixteen_land_version(off_color, mock_metrics) is None
+    unrated = _seventeen_lands([("Mystery", "{1}{G}", 1, 0.0)])
+    assert sixteen_land_version(unrated, mock_metrics) is None
+    short = _seventeen_lands([("Wolf", "{1}{G}", 1, 58.0)])
+    short["deck_cards"][-1]["count"] = 8
+    assert sixteen_land_version(short, mock_metrics) is None
