@@ -34,13 +34,6 @@ GLOBAL_DECK_CACHE = {}
 # the top deck; on 17Lands pools that cost about a point of game win rate
 # where it fired (experiments/2026-12-17-same-pool).
 
-# Suggest Deck shows at most this many decks, the 16-land one included, and none
-# this far behind the first in Power but the Safe Core. On 2,274 17Lands pools a
-# deck further behind rated above the first in 0.3% of cases, by a model of deck
-# strength fit to game results.
-MAX_DECKS = 5
-MAX_POWER_BEHIND = 5.0
-
 # For each swap, Auto-Optimize tries this many deck spells against this many
 # sideboard spells.
 OPTIMIZE_CANDIDATES = 5
@@ -313,6 +306,14 @@ def sixteen_land_version(data, metrics):
         spells, nonbasics, list(context.colors), forced_count=basics_needed
     )
     return spells + nonbasics + stack_cards(basics)
+
+
+# Suggest Deck shows at most this many decks, the 16-land one included, and none
+# this far behind the first in Power but the Safe Core. On 2,274 17Lands pools a
+# deck further behind rated above the first in 0.3% of cases, by a model of deck
+# strength fit to game results.
+MAX_DECKS = 5
+MAX_POWER_BEHIND = 5.0
 
 
 def suggest_deck(
