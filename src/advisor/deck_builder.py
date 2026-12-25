@@ -23,7 +23,6 @@ from src.advisor.deck_scorer import (
     calculate_holistic_score,
     estimate_record,
 )
-from src.advisor.simulator import simulate_deck
 
 logger = logging.getLogger(__name__)
 GLOBAL_DECK_CACHE = {}
@@ -37,6 +36,17 @@ GLOBAL_DECK_CACHE = {}
 # For each swap, Auto-Optimize tries this many deck spells against this many
 # sideboard spells.
 OPTIMIZE_CANDIDATES = 5
+
+
+def simulate_deck(deck_list, iterations=10000, seed=0):
+    """Run the mana simulator.
+
+    Importing it loads numba, which takes about a second, so that waits until
+    a deck needs simulating instead of delaying startup.
+    """
+    from src.advisor.simulator import simulate_deck as run_simulation
+
+    return run_simulation(deck_list, iterations=iterations, seed=seed)
 
 
 def deck_identity_colors(data):

@@ -7,7 +7,7 @@ import pytest
 import os
 from unittest.mock import patch, MagicMock
 from src import constants
-from src.log_scanner import ArenaScanner, strip_inventory
+from src.log_scanner import ArenaScanner, read_log_lines, strip_inventory
 from tests.test_log_scanner_data import (
     TEST_SETS,
     MSH_CONTENDER_DRAFT_ENTRIES_2026_7_7,
@@ -697,3 +697,37 @@ def test_quick_draft_pick_after_picked_cards_resync_counts_once(function_scanner
     append(OTJ_QUICK_DRAFT_PICK_P1P9)
     assert function_scanner.draft_data_search()
     assert function_scanner.taken_cards == restored + ["90627"]
+
+
+def test_read_log_lines_offsets_resume_at_the_next_line(tmp_path):
+    """Offsets are byte positions, also after CRLF, multi-byte and invalid text."""
+    log = tmp_path / "Player.log"
+    log.write_bytes(b"first\r\n" + "J\u00f6tun\n".encode() + b"bad \xff byte\n" + b"last\n")
+
+    lines = list(read_log_lines(str(log), 0))
+
+    assert [line for line, _ in lines] == [
+        "first\n",
+        "J\u00f6tun\n",
+        "bad \ufffd byte\n",
+        "last\n",
+    ]
+    for index, (_, offset) in enumerate(lines):
+        assert list(read_log_lines(str(log), offset)) == lines[index + 1 :]
+    assert lines[-1][1] == log.stat().st_size
+
+
+@pytest.mark.parametrize("ending", [b"\n", b"\r\n"])
+def test_read_log_lines_leaves_a_partial_line_for_the_next_scan(tmp_path, ending):
+    """Arena may be halfway through a line, a character or a line ending."""
+    log = tmp_path / "Player.log"
+    whole = b"done" + ending
+    rest = "J\u00f6tun".encode() + ending
+    end = len(whole) + len(rest)
+
+    for written in range(len(rest)):
+        log.write_bytes(whole + rest[:written])
+        assert list(read_log_lines(str(log), 0)) == [("done\n", len(whole))]
+
+    log.write_bytes(whole + rest)
+    assert list(read_log_lines(str(log), len(whole))) == [("J\u00f6tun\n", end)]

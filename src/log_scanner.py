@@ -38,6 +38,23 @@ INVENTORY_KEYS = ("DTO_InventoryInfo", "InventoryInfo")
 logger = create_logger()
 
 
+def read_log_lines(path: str, offset: int):
+    """Yield each complete line after a byte offset, with the offset that follows it.
+
+    A line Arena is still writing is left for the next scan. Adding up line
+    lengths avoids tell(), which is slow enough on a text file to add seconds
+    to startup.
+    """
+    with open(path, "rb") as log:
+        log.seek(offset)
+        for raw in log:
+            if not raw.endswith(b"\n"):
+                break
+            offset += len(raw)
+            line = raw.decode("utf-8", errors="replace")
+            yield line.replace("\r\n", "\n"), offset
+
+
 def strip_inventory(line: str) -> str:
     """Remove the account inventory from a log line, leaving other lines unchanged."""
     if not any(f'"{key}"' in line for key in INVENTORY_KEYS):
@@ -338,66 +355,56 @@ class ArenaScanner:
         draft_id = ""
 
         try:
-            with open(self.arena_file, "r", encoding="utf-8", errors="replace") as log:
-                log.seek(offset)
-                while True:
-                    line = log.readline()
-                    if not line:
-                        break
-                    if not line.endswith("\n") and not line.endswith("\r"):
-                        break
+            for line, offset in read_log_lines(self.arena_file, offset):
+                with self.lock:
+                    self.search_offset = offset
 
-                    offset = log.tell()
+                if line.startswith("[UnityCrossThreadLogger]"):
+                    content = line[24:].strip()
+                    if content and content[0].isdigit() and (":" in content):
+                        with self.lock:
+                            self._last_seen_timestamp = content
 
-                    with self.lock:
-                        self.search_offset = offset
+                start_offset = detect_string(line, constants.DRAFT_START_STRINGS)
 
-                    if line.startswith("[UnityCrossThreadLogger]"):
-                        content = line[24:].strip()
-                        if content and content[0].isdigit() and (":" in content):
-                            with self.lock:
-                                self._last_seen_timestamp = content
+                if start_offset != -1:
+                    entry_string = line[start_offset:]
+                    event_data = process_json(entry_string)
+                    is_new, et, did = self.__check_event(event_data)
+                    if is_new:
+                        update = True
+                        event_type = et
+                        draft_id = did
+                        event_line = line
+                        with self.lock:
+                            self.draft_start_offset = offset
+                            self.draft_start_time = self._last_seen_timestamp
 
-                    start_offset = detect_string(line, constants.DRAFT_START_STRINGS)
-
-                    if start_offset != -1:
-                        entry_string = line[start_offset:]
-                        event_data = process_json(entry_string)
-                        is_new, et, did = self.__check_event(event_data)
-                        if is_new:
-                            update = True
-                            event_type = et
-                            draft_id = did
-                            event_line = line
-                            with self.lock:
-                                self.draft_start_offset = offset
-                                self.draft_start_time = self._last_seen_timestamp
-
-                    elif "InternalEventName" in line and "CardPool" in line:
-                        try:
-                            json_start = line.find("{")
-                            if json_start != -1:
-                                event_data = process_json(line[json_start:])
-                                internal_name = json_find(
-                                    "InternalEventName", event_data
-                                )
-                                if internal_name:
-                                    dummy_payload = {"EventName": internal_name}
-                                    is_new, et, did = self.__check_event(dummy_payload)
-                                    if is_new:
-                                        update = True
-                                        event_type = et
-                                        draft_id = did
-                                        event_line = line
-                                        card_pool = json_find("CardPool", event_data)
-                                        with self.lock:
-                                            self.draft_start_offset = offset
-                                            if card_pool:
-                                                self.taken_cards = [
-                                                    str(c) for c in card_pool
-                                                ]
-                        except Exception as e:
-                            logger.error(f"Error parsing Deck Recovery line: {e}")
+                elif "InternalEventName" in line and "CardPool" in line:
+                    try:
+                        json_start = line.find("{")
+                        if json_start != -1:
+                            event_data = process_json(line[json_start:])
+                            internal_name = json_find(
+                                "InternalEventName", event_data
+                            )
+                            if internal_name:
+                                dummy_payload = {"EventName": internal_name}
+                                is_new, et, did = self.__check_event(dummy_payload)
+                                if is_new:
+                                    update = True
+                                    event_type = et
+                                    draft_id = did
+                                    event_line = line
+                                    card_pool = json_find("CardPool", event_data)
+                                    with self.lock:
+                                        self.draft_start_offset = offset
+                                        if card_pool:
+                                            self.taken_cards = [
+                                                str(c) for c in card_pool
+                                            ]
+                    except Exception as e:
+                        logger.error(f"Error parsing Deck Recovery line: {e}")
 
             if update:
                 with self.lock:
@@ -568,32 +575,23 @@ class ArenaScanner:
         offset = getattr(self, offset_attr, 0)
 
         try:
-            with open(self.arena_file, "r", encoding="utf-8", errors="replace") as log:
-                log.seek(offset)
-                while True:
-                    line = log.readline()
-                    if not line:
-                        break
-                    if not line.endswith("\n") and not line.endswith("\r"):
-                        break
+            for line, offset in read_log_lines(self.arena_file, offset):
+                setattr(self, offset_attr, offset)
 
-                    current_pos = log.tell()
-                    setattr(self, offset_attr, current_pos)
+                if line.startswith("[UnityCrossThreadLogger]"):
+                    content = line[24:].strip()
+                    if content and content[0].isdigit() and (":" in content):
+                        self._last_seen_timestamp = content
 
-                    if line.startswith("[UnityCrossThreadLogger]"):
-                        content = line[24:].strip()
-                        if content and content[0].isdigit() and (":" in content):
-                            self._last_seen_timestamp = content
-
-                    start_idx = detect_string(line, search_strings)
-                    if start_idx != -1:
-                        self._write_draft_log(line)
-                        # Ensure we grab the start of the valid JSON dictionary
-                        json_start = line.find("{")
-                        if json_start != -1:
-                            yield line[json_start:]
-                        else:
-                            yield line[start_idx:]
+                start_idx = detect_string(line, search_strings)
+                if start_idx != -1:
+                    self._write_draft_log(line)
+                    # Ensure we grab the start of the valid JSON dictionary
+                    json_start = line.find("{")
+                    if json_start != -1:
+                        yield line[json_start:]
+                    else:
+                        yield line[start_idx:]
         except Exception as e:
             logger.error(f"Error scanning {search_strings}: {e}")
 
