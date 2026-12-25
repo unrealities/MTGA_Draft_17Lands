@@ -608,31 +608,28 @@ def build_variant_greedy(pool, colors, metrics, tier_data=None):
 
     splash_candidates.sort(key=lambda x: x[2], reverse=True)
     best_splash_col = splash_candidates[0][1]
-    valid_splashes = [c[0] for c in splash_candidates if c[1] == best_splash_col]
-
-    main_spells = [
-        c
-        for c in pool
-        if is_castable(c, colors, strict=True) and "Land" not in c.get("types", [])
-    ]
-    main_spells.sort(
-        key=lambda c: get_card_rating(c, colors, metrics, tier_data), reverse=True
-    )
-
     # A splash is 2-3 cards depending on fixing, not a third color pillar.
     # Filling thin main colors with unlimited splash cards produced "splash"
     # decks with 6 off-color spells on 2 sources.
     splash_cap = 3 if fixing_sources.get(best_splash_col, 0) >= 3 else 2
+    splash = [
+        (rating, True, card) for card, col, rating in splash_candidates if col == best_splash_col
+    ][:splash_cap]
 
-    deck_spells = main_spells[:23]
-    needed = 23 - len(deck_spells)
-    if needed > 0:
-        deck_spells.extend(valid_splashes[: min(needed, splash_cap)])
-        if sum(c.get("count", 1) for c in deck_spells) < 20:
-            # Even a capped splash can't make this pair a real deck.
-            return None, ""
-    elif valid_splashes:
-        deck_spells = main_spells[:22] + [valid_splashes[0]]
+    # Splash cards compete with the pair's own on rating. They used to replace
+    # the 23rd spell, one of them, whether or not they were better.
+    rated = [
+        (get_card_rating(c, colors, metrics, tier_data), False, c)
+        for c in pool
+        if is_castable(c, colors, strict=True) and "Land" not in c.get("types", [])
+    ] + splash
+    rated.sort(key=lambda x: x[0], reverse=True)
+    chosen = rated[:23]
+    deck_spells = [card for _, _, card in chosen]
+    if len(deck_spells) < 20 or not any(is_splash for _, is_splash, _ in chosen):
+        # Even a capped splash can't make this pair a real deck, or no splash
+        # card is good enough to make it.
+        return None, ""
 
     target_colors = colors + [best_splash_col]
     non_basic_lands = select_useful_lands(pool, target_colors, metrics)
