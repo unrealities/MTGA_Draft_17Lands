@@ -34,6 +34,13 @@ GLOBAL_DECK_CACHE = {}
 # the top deck; on 17Lands pools that cost about a point of game win rate
 # where it fired (experiments/2026-12-17-same-pool).
 
+# Suggest Deck shows at most this many decks, the 16-land one included, and none
+# this far behind the first in Power but the Safe Core. On 2,274 17Lands pools a
+# deck further behind rated above the first in 0.3% of cases, by a model of deck
+# strength fit to game results.
+MAX_DECKS = 5
+MAX_POWER_BEHIND = 5.0
+
 # For each swap, Auto-Optimize tries this many deck spells against this many
 # sideboard spells.
 OPTIMIZE_CANDIDATES = 5
@@ -517,44 +524,6 @@ def suggest_deck(
         safe_idx = select_safe_deck_index(final_list)
         best_safe = final_list[safe_idx] if safe_idx >= 0 else None
 
-        filtered_list, accepted_signatures = [], []
-
-        for label, data in final_list:
-            score, is_top_deck, is_best_safe = (
-                data["rating"],
-                (len(filtered_list) == 0),
-                (best_safe is not None and label == best_safe[0]),
-            )
-            sig = {}
-            for c in data["deck_cards"]:
-                sig[c["name"]] = sig.get(c["name"], 0) + c.get("count", 1)
-
-            max_overlap = 0
-            for acc_sig in accepted_signatures:
-                overlap = sum(
-                    min(count, acc_sig.get(name, 0)) for name, count in sig.items()
-                )
-                if overlap > max_overlap:
-                    max_overlap = overlap
-
-            cards_diff = 40 - max_overlap
-            keep = True if (is_top_deck or is_best_safe) else False
-
-            if not keep:
-                if cards_diff < 3:
-                    keep = False
-                elif cards_diff >= 10:
-                    keep = True if score >= best_score - 25.0 else False
-                else:
-                    keep = True if score >= best_score - 50.0 else False
-
-            if keep:
-                filtered_list.append((label, data))
-                accepted_signatures.append(sig)
-                if len(filtered_list) >= 10:
-                    break
-
-        final_list = filtered_list
         # Built from the first deck before Safe Core is labeled, so that label
         # stays on one deck.
         sixteen_lands = None
@@ -582,6 +551,37 @@ def suggest_deck(
                 },
             )
 
+        # The 16-land deck and the Safe Core have a place whatever else is shown.
+        limit = MAX_DECKS - (1 if sixteen_lands else 0)
+        filtered_list, accepted_signatures = [], []
+        safe_to_come = best_safe is not None
+
+        for label, data in final_list:
+            is_best_safe = best_safe is not None and label == best_safe[0]
+            sig = {}
+            for c in data["deck_cards"]:
+                sig[c["name"]] = sig.get(c["name"], 0) + c.get("count", 1)
+
+            max_overlap = 0
+            for acc_sig in accepted_signatures:
+                overlap = sum(
+                    min(count, acc_sig.get(name, 0)) for name, count in sig.items()
+                )
+                if overlap > max_overlap:
+                    max_overlap = overlap
+
+            if is_best_safe:
+                safe_to_come = False
+            elif filtered_list and (
+                40 - max_overlap < 3
+                or data["rating"] < best_score - MAX_POWER_BEHIND
+                or len(filtered_list) >= limit - safe_to_come
+            ):
+                continue
+            filtered_list.append((label, data))
+            accepted_signatures.append(sig)
+
+        final_list = filtered_list
         best_safe_idx = select_safe_deck_index(final_list)
 
         if best_safe_idx >= 0:

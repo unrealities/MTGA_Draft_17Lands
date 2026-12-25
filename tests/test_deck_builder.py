@@ -421,7 +421,7 @@ def test_decks_with_the_same_label_are_all_kept(sample_pool, mock_metrics, monke
         ]
         return spells + [{"name": "Mountain", "types": ["Basic", "Land"], "count": 17}]
 
-    scores = {"Best": 90.0, "First": 79.7, "Second": 80.3}
+    scores = {"Best": 84.0, "First": 79.7, "Second": 80.3}
     decks = iter([deck(name) for name in scores])
     monkeypatch.setattr(deck_builder, "identify_top_pairs", lambda *a: [["R", "G"]] * 3)
     monkeypatch.setattr(deck_builder, "build_variant_consistency", lambda *a: next(decks))
@@ -444,7 +444,7 @@ def test_decks_with_the_same_label_are_all_kept(sample_pool, mock_metrics, monke
         deck_builder.clear_deck_cache()
 
     ratings = [d["rating"] for label, d in results.items() if "16 Lands" not in label]
-    assert ratings == [90.0, 80.3, 79.7]
+    assert ratings == [84.0, 80.3, 79.7]
     labels = [label for label in updates if label]
     assert len(labels) == len(set(labels)) == 3
     assert labels[1] == "RG Consistent [Est: 5-3] (Power: 80)"
@@ -457,6 +457,57 @@ def _count(cards, land):
 
 def _names(cards):
     return {c["name"]: c["count"] for c in cards if "Basic" not in c["types"]}
+
+
+def _shown(monkeypatch, pool, metrics, powers, safe=None, sixteen=True):
+    """Suggest Deck's [label, Power] when its builders make decks of these Powers, no
+    two alike. All have three colors, except the one at safe."""
+    from src.advisor import deck_builder
+
+    def deck(i):
+        colors = ["R", "G"] if i == safe else ["R", "G", "W"]
+        return [{"name": f"Deck {i} card {k}", "types": ["Creature"], "colors": [colors[k % len(colors)]],
+                 "cmc": 2, "mana_cost": "{1}{%s}" % colors[k % len(colors)]} for k in range(23)
+                ] + [{"name": "Mountain", "types": ["Basic", "Land"], "count": 17}]
+
+    decks = iter([deck(i) for i in range(len(powers))])
+    monkeypatch.setattr(deck_builder, "identify_top_pairs", lambda *a: [["R", "G"]] * len(powers))
+    monkeypatch.setattr(deck_builder, "build_variant_consistency", lambda *a: next(decks))
+    monkeypatch.setattr(deck_builder, "build_variant_greedy", lambda *a: (None, ""))
+    monkeypatch.setattr(deck_builder, "build_variant_soup", lambda *a: (None, []))
+    monkeypatch.setattr(deck_builder, "simulate_deck", lambda *a, **kw: {})
+    monkeypatch.setattr(deck_builder, "score_build", lambda d, *a, **kw: (powers[int(d[0]["name"].split()[1])], ""))
+    if not sixteen:
+        monkeypatch.setattr(deck_builder, "sixteen_land_version", lambda *a: None)
+    else:
+        monkeypatch.setattr(deck_builder, "sixteen_land_version", lambda data, metrics: data["deck_cards"])
+    deck_builder.clear_deck_cache()
+    try:
+        return [(label, d["rating"]) for label, d in suggest_deck(pool, metrics, Configuration()).items()]
+    finally:
+        deck_builder.clear_deck_cache()
+
+
+def test_at_most_five_decks_with_the_16_land_one(sample_pool, mock_metrics, monkeypatch):
+    powers = [80.0, 79.5, 79.0, 78.5, 78.0, 77.5, 77.0]
+    shown = _shown(monkeypatch, sample_pool, mock_metrics, powers)
+    assert [p for _, p in shown] == [80.0, 80.0, 79.5, 79.0, 78.5] and "16 Lands" in shown[1][0]
+    shown = _shown(monkeypatch, sample_pool, mock_metrics, powers, sixteen=False)
+    assert [p for _, p in shown] == powers[:5]
+
+
+def test_a_deck_far_behind_the_first_is_not_shown(sample_pool, mock_metrics, monkeypatch):
+    shown = _shown(monkeypatch, sample_pool, mock_metrics, [80.0, 75.0, 74.9], sixteen=False)
+    assert [p for _, p in shown] == [80.0, 75.0]
+
+
+@pytest.mark.parametrize("safe_power", [77.0, 40.0])
+def test_the_safe_core_keeps_its_place(sample_pool, mock_metrics, monkeypatch, safe_power):
+    """The only two-color deck is shown however low it ranks, within the five."""
+    powers = [80.0, 79.5, 79.0, 78.5, 78.0, safe_power]
+    shown = _shown(monkeypatch, sample_pool, mock_metrics, powers, safe=5)
+    assert [p for _, p in shown] == [80.0, 80.0, 79.5, 79.0, safe_power]
+    assert "Safe Core" in shown[-1][0] and "16 Lands" in shown[1][0]
 
 
 def test_first_deck_is_also_offered_with_16_lands(sample_pool, mock_metrics):
