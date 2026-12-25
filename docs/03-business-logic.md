@@ -154,6 +154,8 @@ Since 4.33, the Monte Carlo simulation's rates are shown with each build and don
 
 Draft suggestions generate Consistent, splash and Domain / Soup candidates; the Tempo candidate is removed in 4.33. The best Safe Core is labeled but stays in score order; it is no longer promoted to first place. Sealed Studio still generates its Aggro/Tempo shell using the quick curve builder.
 
+The first deck is also offered with **16 lands**, listed right after it: its best rated unused spell in its main colors replaces a land, its nonbasic lands stay and its basics are dealt again. It is left out when the first deck doesn't have 17 lands or no such spell is left. Power doesn't look at the number of lands, so it can't say which of the two is better, and the 16-land deck keeps second place whatever its Power. 17Lands games didn't settle it either.
+
 The **estimated record** (`[Est: 3.5 wins]`) converts the score to game-win log odds using `0.1503 + 0.05048 × (score − 75)`. It then estimates wins in a Premier Draft event that ends at 7 wins or 3 losses, or in three best-of-three Traditional Draft matches.
 
 Version 4.35 adds a deck-value helper for advisor development. For each distinct card in a pack, it measures how much adding one copy changes the pool's best quick-build score. It tries consistency, splash and soup builds (and a curve build through 4.38). Early pools receive colorless three-mana creatures rated at the set mean, starting with 22 before the first pick and reaching zero by the last. Both sides of a comparison use the same fillers. Stacked pool entries contribute every copy, and a supplied tier list can rate a card that lacks win-rate data. Live draft picks blend it into the advisor score (section 9).

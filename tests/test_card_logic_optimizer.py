@@ -150,7 +150,7 @@ def test_optimize_imported_soup_keeps_three_main_colors(mock_sim, monkeypatch):
     )
     monkeypatch.setattr(db, "GLOBAL_DECK_CACHE", {})
     monkeypatch.setattr(db, "identify_top_pairs", lambda *args: [])
-    (soup,) = db.suggest_deck(pool, METRICS, None).values()
+    soup, _sixteen_lands = db.suggest_deck(pool, METRICS, None).values()
     deck, sb = soup["deck_cards"], soup["sideboard_cards"]
     context = soup["build_context"]
     assert context == db.BuildContext(("U", "R", "G"), (), len(pool))
