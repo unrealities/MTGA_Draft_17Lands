@@ -92,10 +92,14 @@ poetry run python early.py --games games.csv.gz --picks draft.csv.gz --dataset d
     --units units.json.gz --day 2 --out early.json.gz late.json.gz
 ```
 
-- The app builds on the games of the set's first `--day` days, and the judges grade
-  on the games after day 14. The units' own drafts are in neither.
+- Give `lab.py` the two files in that order, to `build` and to `grade`. Each file says
+  which one it is, so every unit is built on the games of the set's first `--day` days
+  and graded on the games after day 14. A swapped or mixed pair is refused.
+- The units' own drafts are in neither file.
 - As 17Lands does, a card is rated once it has 500 copies in hand. Average picks
-  come from the same days of the draft dump.
+  come from the same days of the draft dump as the file's games.
+- The dumps of TLA and TMT have no rows for first picks, so average picks read a
+  little late there. That moves the estimated win rates of unrated cards.
 - The public dumps hold about half the games 17Lands itself has. A live first day
   falls between a dump's days 1 and 2.
 - All units of a set share one draw of early ratings, so more units don't average

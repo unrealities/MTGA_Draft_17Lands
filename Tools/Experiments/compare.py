@@ -68,6 +68,8 @@ def deck_faults(deck, measures):
 def gather(files, e):
     """({set: {unit: {arm: deck}}}, [failed checks]) from graded files, shards joined."""
     sets, fails, sampled, left_out, ratings = {}, [], {}, {}, {}
+    if len({f.get("order", "halves") for f in files}) > 1:
+        fails.append("some files were built on early ratings and graded on late ones, others on halves")
     grading = None
     names = {a.name for a in e.arms}
     for f in files:

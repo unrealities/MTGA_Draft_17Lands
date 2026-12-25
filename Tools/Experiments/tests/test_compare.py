@@ -52,6 +52,12 @@ def test_report_joins_shards_and_reads_the_rule():
     json.dumps(rep)
 
 
+def test_builds_on_halves_and_on_early_ratings_do_not_mix():
+    text = []
+    files = [graded("AAA", order="halves"), graded("BBB", order="early, then late")]
+    assert not compare.report(files, E, text.append) and "early ratings" in "\n".join(text)
+
+
 def test_one_set_below_the_rule_fails_unless_the_mean_decides():
     files = [graded("AAA"), graded("BBB", gain=0.7)]
     assert not compare.report(files, E, lambda t: None)["new"]["passes"]

@@ -80,9 +80,25 @@ def test_an_older_dataset_gets_the_dumps_rates_too(tmp_path):
 
 def test_average_picks_are_those_days_picks(tmp_path):
     ata = lambda d: [c["deck_colors"]["All Decks"]["ata"] for c in d.values()]
-    # Pick 1 on day 1, pick 5 on day 2. The unit's own pick and February's don't count.
-    assert ata(run(tmp_path, 1)[0]) == [1.0, 0.0] and ata(run(tmp_path, 2)[0]) == [3.0, 0.0]
+    # Pick 1 on day 1, pick 5 on day 2; February's pick 14 is late. The unit's own pick never counts.
+    for day, first in ((1, 1.0), (2, 3.0)):
+        early_file, late_file = run(tmp_path, day)
+        assert ata(early_file) == [first, 0.0] and ata(late_file) == [14.0, 0.0]
+
+
+def test_the_datasets_own_picks_and_estimates_reach_neither_file(tmp_path):
+    """#327 scores an unrated card by its average pick, so the late file's must be late picks."""
+    other = dataset()
+    for card in other["card_ratings"].values():
+        card["deck_colors"]["All Decks"].update(ata=2.0, gihwr_estimate=70.0)
+    assert run(tmp_path, 2, other) == run(tmp_path, 2)
+
+
+def test_each_file_says_which_it_is(tmp_path):
+    run(tmp_path, 2)
+    a, b = (early.read(str(tmp_path / n))["meta"]["early.py"] for n in ("early", "late"))
+    assert (a.pop("part"), b.pop("part")) == ("early", "late") and a == b == {"day": 2, "start": "2026-01-02"}
 
 
 def test_quoted_names():
-    assert early.average_picks(picks(), set(), date(2026, 1, 2), 1)["Bear, the Second"] == 2.0
+    assert early.average_picks(picks(), set(), date(2026, 1, 2), 1, 1)["Bear, the Second"] == 2.0

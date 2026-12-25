@@ -72,6 +72,63 @@ def test_build_grade_and_report(tmp_path, names):
         lab.main(["grade", "--src", ROOT, "--built", path("all.gz"), path("worst.gz"), *ratings, "--out", path("x.gz")])
 
 
+def early_and_late(path, names, day=1):
+    """early.py's two files: "Early" is the better of two cards on day 1, "Late" of the games after."""
+    with open(DATASET, encoding="utf-8") as f:
+        data = json.load(f)
+    for part, rates in (("early", (70.0, 40.0)), ("late", (40.0, 70.0))):
+        for card in data["card_ratings"].values():
+            if card["name"] in names:
+                for stats in card["deck_colors"].values():
+                    stats["gihwr"] = rates[names.index(card["name"])]
+        data["meta"] = {**data.get("meta", {}), "early.py": {"part": part, "day": day, "start": "2026-01-02"}}
+        lab.write(path(f"{part}{day}.gz"), data)
+    return [path(f"early{day}.gz"), path(f"late{day}.gz")]
+
+
+def test_early_ratings_build_and_late_ones_grade_whatever_the_draft(tmp_path, app):
+    path = lambda n: str(tmp_path / n)
+    white = sorted({c["name"] for c in app.dataset.get_card_ratings().values()
+                    if c["colors"] == ["W"] and app.gihwr(c) and "Land" not in c["types"] and "//" not in c["name"]})
+    two, rest = white[:2], white[2:24]
+    ratings = early_and_late(path, two)
+    (tmp_path / "e.py").write_text(EXPERIMENT)
+    ids = ("d0", "d5")
+    assert {lab.half(i) for i in ids} == {1, 2}  # on halves, each would be built on another file
+    lab.write(path("units.gz"), [{"id": i, "pool": {n: 1 for n in two + rest}} for i in ids])
+
+    def build(files, out):
+        lab.main(["build", "--src", ROOT, "--experiment", path("e.py"), "--units", path("units.gz"), "--set", "MKM",
+                  "--arms", "shipped", "--ratings", *files, "--out", path(out)])
+
+    def grade(files, built="b.gz"):
+        lab.main(["grade", "--src", ROOT, "--built", path(built), "--ratings", *files, "--out", path("g.gz")])
+
+    build(ratings, "b.gz")
+    built = lab.read(path("b.gz"))
+    assert built["order"] == lab.EARLY_LATE
+    decks = [built["units"][i]["shipped"] for i in ids]
+    assert decks[0] == decks[1] and two[0] in decks[0]["cards"] and two[1] not in decks[0]["cards"]
+
+    grade(ratings)
+    late = lab.App(ratings[1])
+    expected = judges.DeckScore(late.scorer).win([judges.deck_facts(late.reader, decks[0]["cards"], 24)])[0]
+    got = lab.read(path("g.gz"))["units"]
+    assert [got[i]["shipped"]["grades"]["deck score"] for i in ids] == pytest.approx([expected] * 2, abs=1e-4)
+
+    # Swapped, from two days, one of them unlabeled: refused. So is a build that lost its order.
+    with open(DATASET, encoding="utf-8") as f:
+        lab.write(path("plain.gz"), json.load(f))
+    other = early_and_late(path, two, day=2)
+    for files in (ratings[::-1], [ratings[0], other[1]], [ratings[0], path("plain.gz")]):
+        with pytest.raises(SystemExit, match="one early.py run"):
+            build(files, "x.gz")
+    del built["order"]
+    lab.write(path("old.gz"), built)
+    with pytest.raises(SystemExit, match="build them again"):
+        grade(ratings, "old.gz")
+
+
 def test_the_shipped_draft_is_the_replay_harness_own(app, names):
     """Baseline parity: no variant, no difference from replay.py --simulate."""
     import simulate

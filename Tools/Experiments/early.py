@@ -5,9 +5,11 @@
 
 Day 1 is the first with 1,000 games in the dump. The early dataset has the win
 rates and average picks of days 1 to --day; the late one has the win rates of the
-games after day 14. As 17Lands does, the early one rates a card, overall or in a
+games and the average picks after day 14. As 17Lands does, the early one rates a card, overall or in a
 pair, from 500 copies in hand; the late one does if all days together have 500. The
-drafts in --units (from sample.py or pools.py) are left out of both. Every other field is the app's dataset's.
+drafts in --units (from sample.py or pools.py) are left out of both. Every other field is
+the app's dataset's. Each file says which one it is, so lab.py builds on the early one and
+grades on the late one.
 """
 
 import argparse
@@ -67,14 +69,15 @@ def counts(lines, left_out, data):
     return dataset_names(folds[0], data)
 
 
-def average_picks(lines, left_out, start, last):
-    """{card: average pick, from 1} over days 1 to last of the draft dump."""
+def average_picks(lines, left_out, start, first, last):
+    """{card: average pick, from 1} over days first to last (None: to the end) of the draft dump."""
     lines = iter(lines)
     when, who, number, pick = columns(next(lines), "draft_time", "draft_id", "pick_number", "pick")
     sums = {}
     for line in lines:
         row = next(csv.reader([line])) if '"' in line else line.split(",", pick + 1)
-        if row[who] in left_out or not 1 <= (date.fromisoformat(row[when][:10]) - start).days + 1 <= last:
+        day = (date.fromisoformat(row[when][:10]) - start).days + 1
+        if row[who] in left_out or day < first or (last is not None and day > last):
             continue
         s = sums.setdefault(row[pick], [0, 0])
         s[0] += 1
@@ -83,7 +86,8 @@ def average_picks(lines, left_out, start, last):
 
 
 def with_picks(data, picks):
-    """The dataset with these average picks over all decks; a card with none gets 0."""
+    """The dataset with these average picks over all decks; a card with none gets 0.
+    Win rates estimated from the dataset's own average picks are dropped."""
     data = copy.deepcopy(data)
     fronts = {c["name"].split(" // ")[0] for c in data["card_ratings"].values()}
     names = DumpNames((name, name) for name in fronts)
@@ -92,6 +96,7 @@ def with_picks(data, picks):
         stats = card.get("deck_colors", {}).get("All Decks")
         if stats is not None:
             stats["ata"] = round(found.get(card["name"].split(" // ")[0], 0.0), 2)
+            stats.pop("gihwr_estimate", None)
     return data
 
 
@@ -123,9 +128,13 @@ def main(argv=None):
     early, between, late = parts
     if not late:
         raise SystemExit("no games after day 14 to grade with")
-    with dump(args.picks) as f:
-        picks = average_picks(f, left_out, start, args.day)
-    made = (with_picks(holdout.rebuilt(data, early, early), picks), holdout.rebuilt(data, late, holdout.merged(holdout.merged(early, between), late)))
+    whole = holdout.merged(holdout.merged(early, between), late)
+    made = []
+    for part, rates, rated_by, days in (("early", early, early, (1, args.day)), ("late", late, whole, (LATE_FROM, None))):
+        with dump(args.picks) as f:
+            picks = average_picks(f, left_out, start, *days)
+        made.append(with_picks(holdout.rebuilt(data, rates, rated_by), picks))
+        made[-1].setdefault("meta", {})["early.py"] = {"part": part, "day": args.day, "start": str(start)}
     for path, d in zip(args.out, made):
         with gzip.open(path, "wt", encoding="utf-8") as f:
             json.dump(d, f)
