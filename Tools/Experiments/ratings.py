@@ -41,23 +41,28 @@ def half(unit_id):
     return 1 + deck_hash(unit_id.split(":", 1)[0], SALT) % 2
 
 
-def halves(lines, data):
-    """The two datasets, from the dump's lines."""
-    _, folds = read_games(lines, set(), fold_of=lambda key: half(key) - 1, copies=True)
+def dataset_names(counts, data):
+    """The counts of read_games, under the dataset's front-face names (in place)."""
     # holdout.rebuilt looks up front faces, including their accents.
     faces = (card["name"].split(" // ")[0] for card in data["card_ratings"].values())
     names = DumpNames((face, face) for face in faces)
-    for fold in folds[:2]:
-        for cards in fold.values():
-            for raw in list(cards):
-                name = names.get(raw, raw)
-                if name != raw:
-                    counts = cards.pop(raw)
-                    if name in cards:
-                        counts = [x + y for x, y in zip(cards[name], counts)]
-                    cards[name] = counts
-    whole = holdout.merged(folds[0], folds[1])
-    return [holdout.rebuilt(data, folds[i], whole) for i in (0, 1)]
+    for cards in counts.values():
+        for raw in list(cards):
+            name = names.get(raw, raw)
+            if name != raw:
+                moved = cards.pop(raw)
+                if name in cards:
+                    moved = [x + y for x, y in zip(cards[name], moved)]
+                cards[name] = moved
+    return counts
+
+
+def halves(lines, data):
+    """The two datasets, from the dump's lines."""
+    _, folds = read_games(lines, set(), fold_of=lambda key: half(key) - 1, copies=True)
+    folds = [dataset_names(fold, data) for fold in folds[:2]]
+    whole = holdout.merged(*folds)
+    return [holdout.rebuilt(data, fold, whole) for fold in folds]
 
 
 def main(argv=None):
