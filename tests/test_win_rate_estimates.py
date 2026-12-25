@@ -1,11 +1,12 @@
 import json
+from pathlib import Path
 
 import pytest
 
 from src.advisor.deck_scorer import get_card_rating
 from src.advisor.engine import DraftAdvisor
 from src.card_logic import CardResult
-from src.card_utils import add_win_rate_estimates, overall_win_rate
+from src.card_utils import add_win_rate_estimates, overall_win_rate, pair_win_rate
 from src.configuration import Configuration
 from src.constants import DATA_FIELD_GIHWR_ESTIMATE as ESTIMATE
 from src.dataset import Dataset
@@ -94,3 +95,60 @@ def test_tables_do_not_show_an_estimate_as_a_win_rate(dataset):
         rare, ["All Decks"], ["name", "gihwr"]
     )
     assert out[0]["results"] == ["New Rare", "-"]
+
+
+def in_pair(rate, games, overall=50.0):
+    pair = {"gihwr": rate} if games is None else {"gihwr": rate, "samples": games}
+    return {"name": "X", "deck_colors": {"All Decks": {"gihwr": overall}, "WU": pair}}
+
+
+def test_a_pair_rate_counts_by_the_games_behind_it():
+    assert pair_win_rate(in_pair(60.0, 1000), "WU") == 55.0
+    assert pair_win_rate(in_pair(60.0, 500), "WU") == 53.33
+    assert pair_win_rate(in_pair(60.0, 99000), "WU") == 59.9
+
+
+def test_a_pair_rate_with_nothing_to_shrink_toward_or_no_count_stays():
+    assert pair_win_rate(in_pair(60.0, 1000, overall=0.0), "WU") == 60.0
+    assert pair_win_rate(in_pair(60.0, None), "WU") == 60.0
+    assert pair_win_rate(in_pair(0.0, 300), "WU") == 0.0
+    assert pair_win_rate(in_pair(60.0, 1000), "BR") == 0.0
+
+
+@pytest.mark.parametrize("field", ["samples", "gih"])
+def test_either_count_field_shrinks_a_pair_rate(dataset, field):
+    """Private Eye in the bundled MKM dataset, which counts games under "gih"."""
+    card = {"name": "Private Eye", "deck_colors": {
+        "All Decks": {"gihwr": 58.75}, "UB": {"gihwr": 51.52, field: 528}}}
+    assert pair_win_rate(card, "UB") == 56.25
+    advisor = DraftAdvisor(SetMetrics(dataset), [])
+    advisor.main_archetype = "UB"
+    assert advisor._calculate_base_score(card) == advisor._score_from_wr(56.25)
+    assert get_card_rating(card, ["U", "B"]) == pytest.approx(0.7 * 56.25 + 0.3 * 58.75)
+
+
+def test_a_count_of_zero_is_a_count():
+    card = in_pair(60.0, 0)
+    assert pair_win_rate(card, "WU") == 50.0
+    card["deck_colors"]["WU"]["gih"] = 1000
+    assert pair_win_rate(card, "WU") == 50.0
+    del card["deck_colors"]["WU"]["samples"]
+    card["deck_colors"]["WU"]["gih"] = 0
+    assert pair_win_rate(card, "WU") == 50.0
+
+
+def test_a_bundled_older_dataset_shrinks_its_pair_rates():
+    path = Path(__file__).parent / "data" / "MKM_PremierDraft_Data_2024_5_3.json"
+    cards = json.loads(path.read_text(encoding="utf-8"))["card_ratings"].values()
+    (card,) = [c for c in cards if c["name"] == "Private Eye"]
+    assert pair_win_rate(card, "UB") == 56.25
+
+
+def test_the_advisor_and_the_deck_builder_read_the_shrunk_rate(dataset):
+    card = in_pair(60.0, 1000)
+    advisor = DraftAdvisor(SetMetrics(dataset), [])
+    advisor.main_archetype = "WU"
+    assert advisor._calculate_base_score(card) == advisor._score_from_wr(55.0)
+    advisor.main_archetype = "All Decks"
+    assert advisor._calculate_base_score(card) == advisor._score_from_wr(50.0)
+    assert get_card_rating(card, ["U", "W"]) == pytest.approx(0.7 * 55.0 + 0.3 * 50.0)

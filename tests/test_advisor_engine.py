@@ -279,10 +279,9 @@ def _white_card(name, pair_wr):
     }
 
 
-@pytest.mark.parametrize("samples,expected", [(1000, 65.0), (10, 65.0), (9, 50.0)])
-def test_pair_rate_counts_in_full_from_ten_games(mock_metrics, samples, expected):
-    """A pair rate isn't shrunk toward the overall one for having few games.
-    Under 10 games it isn't used at all, and the card scores its overall rate."""
+@pytest.mark.parametrize("samples,expected", [(9000, 63.5), (1000, 57.5), (500, 55.0), (0, 50.0)])
+def test_pair_rate_counts_by_its_games(mock_metrics, samples, expected):
+    """A pair rate from n games counts n / (n + 1,000), the overall rate the rest."""
     advisor = DraftAdvisor(mock_metrics, [])
     advisor.main_archetype = "WU"
     card = _white_card("Glue", 59.0)
@@ -294,14 +293,15 @@ def test_pair_rate_counts_in_full_from_ten_games(mock_metrics, samples, expected
 
 @pytest.mark.parametrize("pick,cards_per_pick", [(1, 1), (13, 1), (1, 2), (7, 2)])
 def test_pair_rate_counts_the_same_at_every_pick(mock_metrics, pick, cards_per_pick):
-    """The pair's edge is one SD, 15 points, at any pick and in Pick-Two."""
+    """The pair's edge is one SD, 15 points. With 1,000 games behind it half of
+    it counts, at any pick and in Pick-Two."""
     advisor = _white_blue_advisor(mock_metrics)
     pack = [_white_card("Glue", 59.0), _white_card("Plain", 55.0)]
 
     recs = advisor.evaluate_pack(pack, pick, cards_per_pick=cards_per_pick)
 
     glue = next(r for r in recs if r.card_name == "Glue")
-    assert "Better in WU (+15.0)" in glue.reasoning
+    assert "Better in WU (+7.5)" in glue.reasoning
 
 
 def test_evaluate_pack_counts_the_archetype_edge_once(mock_metrics):
@@ -312,12 +312,12 @@ def test_evaluate_pack_counts_the_archetype_edge_once(mock_metrics):
     recs = {r.card_name: r for r in advisor.evaluate_pack([glue, plain], 1)}
 
     # The two cards get the same multipliers, so their scores differ only by
-    # their base scores, 65 against 50. The old glue bonus added 20 more.
+    # their base scores, 57.5 against 50. The old glue bonus added 20 more.
     ratio = advisor._calculate_base_score(glue) / advisor._calculate_base_score(plain)
     assert recs["Glue"].contextual_score == pytest.approx(
         recs["Plain"].contextual_score * ratio, abs=0.1
     )
-    assert "Better in WU (+15.0)" in recs["Glue"].reasoning
+    assert "Better in WU (+7.5)" in recs["Glue"].reasoning
     assert not any("WU" in r for r in recs["Plain"].reasoning)
 
 
