@@ -344,6 +344,17 @@ def test_pool_needs_add_no_multiplier(mock_metrics):
     assert not any("Needs" in reason for r in recs for reason in r.reasoning)
 
 
+def test_lane_colors_get_no_bonus(mock_metrics):
+    """In pack 1, cards of the same rating score the same in and out of the
+    lane, before value to the deck."""
+    advisor = _white_blue_advisor(mock_metrics)
+    advisor.DECK_VALUE_WEIGHT = 0.0
+    pack = [_white_card("On", 55.0), {**_white_card("Off", 55.0), "colors": ["R"]}]
+    on, off = advisor.evaluate_pack(pack, 5, 1)
+
+    assert on.contextual_score == off.contextual_score
+
+
 def test_pack_one_has_no_off_color_penalty(mock_metrics):
     advisor = DraftAdvisor(mock_metrics, [])
     advisor.main_colors = ["W", "U"]
