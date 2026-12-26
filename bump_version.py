@@ -48,12 +48,12 @@ def bump_constants(content, new_ver):
     # Format versions for PREVIOUS_APPLICATION_VERSION (e.g., "0337")
     current_ver_code = format_version_code(current_ver)
 
-    print(f"Bumping version: {current_ver} -> {new_ver}")
+    print(f"Bumping version: {current_ver:.2f} -> {new_ver:.2f}")
 
     # 1. Update APPLICATION_VERSION
     new_content = re.sub(
         r"\bAPPLICATION_VERSION\s*=\s*[\"']?\d+\.\d+[\"']?",
-        f'APPLICATION_VERSION = "{new_ver}"',
+        f'APPLICATION_VERSION = "{new_ver:.2f}"',
         content,
     )
 
@@ -72,7 +72,7 @@ def bump_installer(content, new_ver):
     new_ver_code = format_version_code(new_ver)
 
     # 1. Update AppVersion=3.37
-    new_content = re.sub(r"AppVersion=\d+\.\d+", f"AppVersion={new_ver}", content)
+    new_content = re.sub(r"AppVersion=\d+\.\d+", f"AppVersion={new_ver:.2f}", content)
 
     # 2. Update OutputBaseFilename=MTGA_Draft_Tool_V0337
     new_content = re.sub(
@@ -91,7 +91,7 @@ def prepend_release_notes(path, new_ver):
     else:
         existing_content = read_file(path)
 
-    header = f"===================== RELEASE NOTES {new_ver} ====================="
+    header = f"===================== RELEASE NOTES {new_ver:.2f} ====================="
     template = f"{header}\n* [TODO]: Add release notes here\n\n"
 
     write_file(path, template + existing_content)
@@ -137,7 +137,7 @@ def main():
         if args.push_only:
             new_ver = current_ver
             print(
-                f"\nPush-Only Mode: Skipping file modifications. Using current version {new_ver}"
+                f"\nPush-Only Mode: Skipping file modifications. Using current version {new_ver:.2f}"
             )
         else:
             new_ver = calculate_new_version(current_ver, args.mode, args.set)
@@ -162,9 +162,9 @@ def main():
 
             # 5. Update pyproject.toml via Poetry
             print("Updating pyproject.toml...")
-            run_cmd(["poetry", "version", str(new_ver)])
+            run_cmd(["poetry", "version", f"{new_ver:.2f}"])
 
-            print(f"\nSUCCESS! Version bumped: {current_ver} -> {new_ver}")
+            print(f"\nSUCCESS! Version bumped: {current_ver:.2f} -> {new_ver:.2f}")
 
         # 6. Auto-Commit
         response = input(
@@ -174,7 +174,7 @@ def main():
             try:
                 if args.push_only:
                     run_cmd(["git", "add", "-u"])
-                    commit_msg = f"chore: prep release version {new_ver}"
+                    commit_msg = f"chore: prep release version {new_ver:.2f}"
                 else:
                     run_cmd(
                         [
@@ -186,7 +186,7 @@ def main():
                             "pyproject.toml",
                         ]
                     )
-                    commit_msg = f"chore: bump version to {new_ver}"
+                    commit_msg = f"chore: bump version to {new_ver:.2f}"
 
                 run_cmd(["git", "commit", "-m", commit_msg])
                 run_cmd(["git", "push", "origin", "HEAD"])

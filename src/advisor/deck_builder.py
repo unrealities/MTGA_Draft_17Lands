@@ -23,7 +23,6 @@ from src.advisor.deck_scorer import (
     calculate_holistic_score,
     estimate_record,
 )
-from src.advisor.simulator import simulate_deck
 
 logger = logging.getLogger(__name__)
 GLOBAL_DECK_CACHE = {}
@@ -33,6 +32,17 @@ GLOBAL_DECK_CACHE = {}
 # place in score order. It used to move to first place within six points of
 # the top deck; on 17Lands pools that cost about a point of game win rate
 # where it fired (experiments/2026-12-17-same-pool).
+
+
+def simulate_deck(deck_list, iterations=10000, seed=0):
+    """Run the mana simulator.
+
+    Importing it loads numba, which takes about a second, so that waits until
+    a deck needs simulating instead of delaying startup.
+    """
+    from src.advisor.simulator import simulate_deck as run_simulation
+
+    return run_simulation(deck_list, iterations=iterations, seed=seed)
 
 
 def deck_identity_colors(data):
@@ -75,6 +85,29 @@ def select_safe_deck_index(final_list):
 def active_deck_colors(pips):
     """The colors a deck's spells ask for, most pips first."""
     return sorted((c for c, n in pips.items() if n > 0), key=lambda c: -pips[c])
+
+
+def _variant_colors(spells, colors, arch_key, variant_name):
+    """Derive the displayed archetype and Safe Core identity from this build's pips."""
+    pips = mana_color_demand(spells, colors)
+    active = active_deck_colors(pips)
+    # Incidental single pips should not disqualify an otherwise two-color deck.
+    identity = [c for c in active if pips[c] >= 2] or active[:2]
+    if not active:
+        return active, identity, arch_key, variant_name
+    if len(active) == 1:
+        return active, identity, active[0], "Consistent"
+    if len(active) == 2 and pips[active[1]] <= 3:
+        return active, identity, active[0], f"Splash {active[1]}"
+
+    pair = normalize_color_string("".join(active[:2]))
+    if len(active) == 2:
+        variant_name = "Consistent"
+    elif "Soup" in variant_name:
+        variant_name = "Good Stuff (Soup)"
+    else:
+        variant_name = f"Splash {''.join(active[2:])}"
+    return active, identity, pair, variant_name
 
 
 def score_build(deck, colors, pool_size, metrics, splash=(), tier_data=None):
@@ -255,6 +288,59 @@ def optimize_deck(
     return final_deck, final_sb, final_stats, note
 
 
+def sixteen_land_version(data, metrics):
+    """A suggested 17-land deck with its best unused spell in place of a land.
+
+    data is the deck as suggest_deck() describes it. Returns the new deck, or
+    None if the deck doesn't have 17 lands or no rated spell in its main colors
+    is left. Its nonbasic lands stay and its basics are dealt again.
+
+    The deck score doesn't look at the number of lands, so it can't say which
+    of the two decks is better. On 17Lands games the difference was too small to
+    settle (experiments/2026-12-25-land-swap), so this is offered as a choice."""
+    deck, context = data["deck_cards"], data["build_context"]
+    lands = [c for c in deck if "Land" in c.get("types", [])]
+    if sum(c.get("count", 1) for c in lands) != 17:
+        return None
+    main_colors = [c for c in context.colors if c not in context.splash]
+
+    def rating(card):
+        return get_card_rating(card, main_colors, metrics)
+
+    unused = [
+        c
+        for c in data["sideboard_cards"]
+        if "Land" not in c.get("types", [])
+        and is_castable(c, main_colors, strict=True)
+        and rating(c) > 0.0
+    ]
+    nonbasics = [c for c in lands if "Basic" not in c.get("types", [])]
+    basics_needed = 16 - sum(c.get("count", 1) for c in nonbasics)
+    if not unused or basics_needed < 0:
+        return None
+
+    added = max(unused, key=rating)
+    spells = [dict(c) for c in deck if "Land" not in c.get("types", [])]
+    for card in spells:
+        if card["name"] == added["name"]:
+            card["count"] = card.get("count", 1) + 1
+            break
+    else:
+        spells.append({**added, "count": 1})
+    basics = calculate_dynamic_mana_base(
+        spells, nonbasics, list(context.colors), forced_count=basics_needed
+    )
+    return spells + nonbasics + stack_cards(basics)
+
+
+# Suggest Deck shows at most this many decks, the 16-land one included, and none
+# this far behind the first in Power but the Safe Core. On 2,274 17Lands pools a
+# deck further behind rated above the first in 0.3% of cases, by a model of deck
+# strength fit to game results.
+MAX_DECKS = 5
+MAX_POWER_BEHIND = 5.0
+
+
 def suggest_deck(
     taken_cards,
     metrics,
@@ -296,48 +382,9 @@ def suggest_deck(
             if spell_count < 15:
                 return
 
-            pips = mana_color_demand(spells, colors)
-            active_colors = active_deck_colors(pips)
-
-            # A deck's true color identity ignores incidental single pips from a
-            # lone gold/hybrid card (e.g. one 5-color card adding a stray white
-            # pip to a Golgari deck). Such a deck is still mechanically 2-color
-            # and should qualify as a non-soupy "safe" option.
-            identity_colors = [c for c in active_colors if pips.get(c, 0) >= 2]
-            if not identity_colors:
-                identity_colors = active_colors[:2] if active_colors else []
-
-            if not active_colors:
-                true_arch_key, true_variant_name = arch_key, variant_name
-            else:
-                if len(active_colors) == 1:
-                    true_arch_key, true_variant_name = active_colors[0], "Consistent"
-                elif len(active_colors) == 2:
-                    if pips[active_colors[1]] <= 3:
-                        true_arch_key, true_variant_name = (
-                            active_colors[0],
-                            f"Splash {active_colors[1]}",
-                        )
-                    else:
-                        true_arch_key = "".join(
-                            sorted(
-                                active_colors[:2],
-                                key=lambda x: constants.CARD_COLORS.index(x),
-                            )
-                        )
-                        true_variant_name = "Consistent"
-                else:
-                    true_arch_key = "".join(
-                        sorted(
-                            active_colors[:2],
-                            key=lambda x: constants.CARD_COLORS.index(x),
-                        )
-                    )
-                    true_variant_name = (
-                        "Good Stuff (Soup)"
-                        if "Soup" in variant_name
-                        else f"Splash {''.join(active_colors[2:])}"
-                    )
+            active_colors, identity_colors, true_arch_key, true_variant_name = _variant_colors(
+                spells, colors, arch_key, variant_name
+            )
 
             opt_deck, opt_sb, opt_note = deck, sb, ""
 
@@ -464,14 +511,44 @@ def suggest_deck(
         safe_idx = select_safe_deck_index(final_list)
         best_safe = final_list[safe_idx] if safe_idx >= 0 else None
 
+        # Built from the first deck before Safe Core is labeled, so that label
+        # stays on one deck.
+        sixteen_lands = None
+        _, top_data = final_list[0]
+        deck = sixteen_land_version(top_data, metrics)
+        if deck:
+            spells = [c for c in deck if "Land" not in c.get("types", [])]
+            context = top_data["build_context"]
+            score, breakdown = context.score(deck, metrics)
+            active, identity, arch_key, variant = _variant_colors(
+                spells, context.colors, normalize_color_string("".join(context.colors)),
+                top_data["label_prefix"],
+            )
+            prefix = f"{variant}, 16 Lands"
+            record = estimate_record(score, is_bo3)
+            sixteen_lands = (
+                f"{arch_key} {prefix} [Est: {record}] (Power: {score:.0f})",
+                {
+                    **top_data,
+                    "label_prefix": prefix,
+                    "rating": score,
+                    "record": record,
+                    "deck_cards": deck,
+                    "sideboard_cards": get_sideboard(taken_cards, deck),
+                    "colors": active,
+                    "identity_colors": identity,
+                    "breakdown": breakdown,
+                    "stats": simulate_deck(deck, iterations=10000),
+                },
+            )
+
+        # The 16-land deck and the Safe Core have a place whatever else is shown.
+        limit = MAX_DECKS - (1 if sixteen_lands else 0)
         filtered_list, accepted_signatures = [], []
+        safe_to_come = best_safe is not None
 
         for label, data in final_list:
-            score, is_top_deck, is_best_safe = (
-                data["rating"],
-                (len(filtered_list) == 0),
-                (best_safe is not None and label == best_safe[0]),
-            )
+            is_best_safe = best_safe is not None and label == best_safe[0]
             sig = {}
             for c in data["deck_cards"]:
                 sig[c["name"]] = sig.get(c["name"], 0) + c.get("count", 1)
@@ -484,22 +561,16 @@ def suggest_deck(
                 if overlap > max_overlap:
                     max_overlap = overlap
 
-            cards_diff = 40 - max_overlap
-            keep = True if (is_top_deck or is_best_safe) else False
-
-            if not keep:
-                if cards_diff < 3:
-                    keep = False
-                elif cards_diff >= 10:
-                    keep = True if score >= best_score - 25.0 else False
-                else:
-                    keep = True if score >= best_score - 50.0 else False
-
-            if keep:
-                filtered_list.append((label, data))
-                accepted_signatures.append(sig)
-                if len(filtered_list) >= 10:
-                    break
+            if is_best_safe:
+                safe_to_come = False
+            elif filtered_list and (
+                40 - max_overlap < 3
+                or data["rating"] < best_score - MAX_POWER_BEHIND
+                or len(filtered_list) >= limit - safe_to_come
+            ):
+                continue
+            filtered_list.append((label, data))
+            accepted_signatures.append(sig)
 
         final_list = filtered_list
         best_safe_idx = select_safe_deck_index(final_list)
@@ -522,6 +593,11 @@ def suggest_deck(
             ].replace("Consistent", "Safe Core")
             updated_safe = (new_label, actual_best_safe[1])
             final_list[best_safe_idx] = updated_safe
+
+        # Next to the deck it varies, whatever its score: the score can't
+        # compare land counts.
+        if sixteen_lands:
+            final_list.insert(1, sixteen_lands)
 
         for label, data in final_list:
             sorted_decks[label] = data
@@ -600,31 +676,28 @@ def build_variant_greedy(pool, colors, metrics, tier_data=None):
 
     splash_candidates.sort(key=lambda x: x[2], reverse=True)
     best_splash_col = splash_candidates[0][1]
-    valid_splashes = [c[0] for c in splash_candidates if c[1] == best_splash_col]
-
-    main_spells = [
-        c
-        for c in pool
-        if is_castable(c, colors, strict=True) and "Land" not in c.get("types", [])
-    ]
-    main_spells.sort(
-        key=lambda c: get_card_rating(c, colors, metrics, tier_data), reverse=True
-    )
-
     # A splash is 2-3 cards depending on fixing, not a third color pillar.
     # Filling thin main colors with unlimited splash cards produced "splash"
     # decks with 6 off-color spells on 2 sources.
     splash_cap = 3 if fixing_sources.get(best_splash_col, 0) >= 3 else 2
+    splash = [
+        (rating, True, card) for card, col, rating in splash_candidates if col == best_splash_col
+    ][:splash_cap]
 
-    deck_spells = main_spells[:23]
-    needed = 23 - len(deck_spells)
-    if needed > 0:
-        deck_spells.extend(valid_splashes[: min(needed, splash_cap)])
-        if sum(c.get("count", 1) for c in deck_spells) < 20:
-            # Even a capped splash can't make this pair a real deck.
-            return None, ""
-    elif valid_splashes:
-        deck_spells = main_spells[:22] + [valid_splashes[0]]
+    # Splash cards compete with the pair's own on rating. They used to replace
+    # the 23rd spell, one of them, whether or not they were better.
+    rated = [
+        (get_card_rating(c, colors, metrics, tier_data), False, c)
+        for c in pool
+        if is_castable(c, colors, strict=True) and "Land" not in c.get("types", [])
+    ] + splash
+    rated.sort(key=lambda x: x[0], reverse=True)
+    chosen = rated[:23]
+    deck_spells = [card for _, _, card in chosen]
+    if len(deck_spells) < 20 or not any(is_splash for _, is_splash, _ in chosen):
+        # Even a capped splash can't make this pair a real deck, or no splash
+        # card is good enough to make it.
+        return None, ""
 
     target_colors = colors + [best_splash_col]
     non_basic_lands = select_useful_lands(pool, target_colors, metrics)

@@ -55,3 +55,16 @@ def test_card_logic_still_reexports_advisor_api():
         timeout=120,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_startup_does_not_load_numba():
+    """Loading numba takes about a second, so it waits for the first simulation."""
+    code = "import sys, main; assert 'numba' not in sys.modules"
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr

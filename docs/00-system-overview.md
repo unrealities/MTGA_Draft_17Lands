@@ -1,6 +1,6 @@
 # System Overview & Architecture
 
-**Status:** Active | **Current Version:** 4.39 | **Target:** Architecture Specification
+**Status:** Active | **Current Version:** 4.40 | **Target:** Architecture Specification
 
 ## 1. Introduction
 
@@ -44,13 +44,19 @@ graph TD
 | :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------- | :------------------------------ |
 | **Log Scanner**    | Tails `Player.log` on a background thread, executes normalized matching, manages state machine (Idle -> Drafting -> Sealed -> Game).                                       | OS File System   | **High** (App fails without it) |
 | **Data Manager**   | Downloads/Caches cloud datasets. Handles 17Lands/Scryfall fallback (if data is missing/incomplete).                                                                        | 17Lands API      | **High**                        |
-| **Advisor Engine** | The "Compositional Brain" (v5.5). Normalizes win-rates, calculates Z-Scores, weighs archetype win rates, applies Lane Commitment, measures pip-density, and blends in each card's value to the deck (`deck_value.py`).                | None (Pure Math) | **High**                        |
-| **Deck Builder**   | Interactive drag-and-drop deck construction environment. Ranks suggested builds by Power, allocates mana with Auto Lands and makes one-spell swaps that raise Power with Auto-Optimize. | Card Logic       | Medium                          |
+| **Advisor Engine** | Combines pair win rates weighted by sample size, color commitment, mana requirements and each card's contribution to the best deck the pool can build. | Card logic | High |
+| **Deck Builder** | Shares `src/deck.py` with Sealed Studio. Ranks builds by Power, offers a 16-land alternative and runs simulation and optimization in the background. | Card logic | Medium |
 | **Sealed Studio**  | A dedicated workspace for 90+ card pools featuring AI Shell Generation and a 1-to-1 MTGA-style visual CMC-stacked interface.                                               | Card Logic       | Medium                          |
 
 ## 4. Operational Lifecycle
 
-### Phase B: The Draft Loop (Active)
+### Phase A — Startup
+
+The scanner tracks byte offsets in `Player.log`. The simulator loads Numba on its first call, and set and update requests load TLS certificates on demand. The splash closes before any startup error dialog. With no installed dataset, the dashboard shows download instructions.
+
+The dashboard restores its saved divider as the window grows. It ignores unusable saved positions and keeps the last usable setting while the pack table is hidden. A forced scan always queues a refresh so Reload can dismiss the overlay even when no draft is found.
+
+### Phase B — The draft loop
 
 The log watchdog polls for file changes every **500ms**; the UI drains its update queue every **100ms**.
 

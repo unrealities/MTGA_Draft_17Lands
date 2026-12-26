@@ -61,11 +61,17 @@ def merged(a, b):
 def rebuilt(data, counts, whole):
     """A copy of the dataset with win rates from counts, rated as whole says.
 
-    The dump names double-faced cards by their front face only.
+    The dump names double-faced cards by their front face only. Older datasets
+    keep the count of games in hand under "gih" instead of "samples".
     """
     out = copy.deepcopy(data)
     for card in out["card_ratings"].values():
-        if not card.get("deck_colors", {}).get(ALL, {}).get("samples"):
+        overall = card.get("deck_colors", {}).get(ALL, {})
+        games = overall.get("samples")
+        if not (overall.get("gih") if games is None else games):
+            if overall.get("gihwr"):
+                # Skipped, it would keep the dataset's own win rate.
+                raise SystemExit(f"The dataset has a win rate but no game count for {card.get('name')}")
             continue
         name = card.get("name", "").split(" // ")[0]
         for colors, stats in card.get("deck_colors", {}).items():
@@ -80,6 +86,8 @@ def rebuilt(data, counts, whole):
                 iwd=round(gihwr - gnswr, 2) if gnswr else 0.0,
                 samples=samples,
             )
+            if "gih" in stats:
+                stats["gih"] = samples
     return out
 
 

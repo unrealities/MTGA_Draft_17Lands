@@ -2,7 +2,7 @@
 
 Magic: The Gathering Arena draft tool that utilizes 17Lands data.
 
-**Version 4.39.** The Draft Advisor uses your color pair's win rates consistently across picks and builds fewer candidate decks per pick. Incomplete set downloads retry at the next start. Update checks now read the version from the release tag. See the [release notes](release_notes.txt).
+**Version 4.40.** Launch faster, compare up to five suggested decks, and try a 16-land build when a suitable extra spell is available. The Draft Advisor now accounts for how many games support each pair's win rate. See the [release notes](release_notes.txt).
 
 **This application will automatically support new sets as soon as the sets are released on Arena _and_ the data is available on the [17Lands card ratings](https://www.17lands.com/card_ratings) page.**
 
@@ -78,11 +78,11 @@ macOS actively quarantines unsigned apps downloaded from the internet. To run th
 
 ## Marquee Features
 
-- **Compositional Brain (v5.5):** A custom tactical engine that calculates a 0-100 `VALUE` score for cards in your pack. It dynamically weights raw Z-Score power, archetype win rates, color lane commitment, castability, and each card's value to the deck your pool can build to suggest optimal picks. Look for the ⭐ symbol for elite "Bomb" picks. You can turn it off under `File -> Preferences...`.
-- **Suggest Deck** ranks builds by Power. The Safe Core label identifies a consistent build, even when a higher-scoring splash deck comes first.
+- **Draft Advisor** ranks picks using your pool, mana requirements and the decks you can build. A color pair's win rate carries more weight as the sample grows. If a card has no published win rate yet, the Advisor can estimate one from its average pick. It identifies estimates in the pick explanation and leaves the win-rate table unchanged. The ⭐ marks standout picks. You can turn the Advisor off in `File → Preferences`.
+- **Suggest Deck** puts the highest Power first and marks the best available one- or two-color core. A splash card must compete on rating with the main colors. When the first deck has 17 lands and an eligible spare spell, its 16-land alternative appears second. Power does not compare land counts.
 - **Auto-Optimize Deck** improves your 40-card deck one spell at a time. Each time, it tries every spell in the deck against every sideboard spell that fits the deck's spell colors, makes the swap that improves Power most, and repeats until none helps. The result lists every swap. Cards without a games-in-hand win rate are never swapped. Decks imported from Suggest Deck keep their original main and splash colors for scoring until you manually change the spells. If no swap raises Power at the start, the deck stays as it is. Use Auto Lands to adjust your mana base.
-- **Sealed Studio:** A fully interactive drag-and-drop workspace specifically tailored for Sealed deckbuilding. Features an AI Shell Generator that automatically builds the top 3 mathematically optimal deck variants for your specific pool (e.g., Safe 2-Color, Greedy Splash, Aggro Curve). Saved sessions are isolated by Arena entry, restored decks respect the current pool, and clipboard imports keep sideboard cards out of the main deck.
-- **Mana Base Tools:** Auto Lands uses the pip-based mana allocation rule to fill the land slots of a 40-card deck, counting every card copy. Nonbasic lands trimmed to make room move to the sideboard. It no longer searches simulated land permutations. Hybrid costs use a color the deck can pay rather than requiring both halves; generic and Phyrexian alternatives do not force an extra color. The advisor, splash checks and deck labels share these payment rules. The simulator reads land abilities and checks for a distinct legal target still in the library for each fetch land. It allows one land drop per turn and shares a mana budget across ramp cards. See [Hybrid Mana](docs/hybrid-mana.md) for the payment rules and limitations.
+- **Sealed Studio** offers Safe 2-Color, Aggro Curve and, when the pool supports it, Greedy Splash. Deck totals, the curve and average mana value count every copy. Saved sessions are separate for each Arena entry, and clipboard imports keep sideboard cards out of the main deck.
+- **Auto Lands** fills the remaining slots in a 40-card deck. It counts retained snow basics as sources and moves excess drafted lands to the sideboard. The five ordinary basics are free. Snow-covered basics and Wastes are limited to your pool. Hybrid costs, color warnings and swap suggestions use the same payment choices. See [Hybrid Mana](docs/hybrid-mana.md) for details.
 - **Automated Cloud Datasets:** The Cloud ETL Pipeline compiles and distributes the latest 17Lands telemetry every day, using [MTGpile's Arena schedule](https://mtgpile.com/api/v1/events/arena/all.json), compiled from Wizards of the Coast's published schedules, to select active supported sets and formats. When you open the app, it syncs the data for active Arena events in the background. View the [live dataset calendar](https://unrealities.github.io/MTGA_Draft_17Lands/calendar.html), including the source update date, or read the [ETL documentation](docs/05-server-etl-pipeline.md).
 - **Event-Matched Statistics:** Startup and live scanning select statistics for the detected set and event format, including Pick-Two Traditional/Quick Draft and Traditional Sealed. A matching dataset you previously selected is retained; otherwise All users is preferred, followed by an available group for the same event. Resolved card IDs cache metadata only, so switching datasets cannot carry over old win rates. If no dataset matches the event, prior statistics are cleared; download the missing event from Datasets or select a dataset manually.
 - **Zero-Day Card Recognition:** Missing card metadata is resolved from your local MTG Arena SQLite database, with Scryfall as a fallback, in a background worker. The draft window stays responsive, and failed lookups retry automatically instead of permanently hiding cards.
@@ -105,7 +105,7 @@ The application is structured into a collapsible Live Dashboard and several func
 ### Application Tabs
 - **Datasets:** Manage, download, and update 17Lands card data locally. Type part of a set name in **SET** to filter the scrolling list, then select the set or press Enter to commit a unique match. Active sets appear first. Unknown or ambiguous text returns to the last valid selection. Provides detailed download summaries, including exactly how many MTGA cards were successfully matched with 17Lands telemetry data. Choose a **Time Period** (All Time, Latest Event, Last Week, etc.) to match 17Lands. Right-click an unwanted dataset and choose **Delete Dataset** to remove it and prevent automatic downloads from bringing it back. **Clear Inactive Datasets** removes all downloaded datasets except the active one and prevents them from returning on restart. Switch to another active dataset first if needed. **Restore Deleted Datasets** allows those datasets to sync again; manual downloads remain available. **Reset Dataset Cache** (formerly Clear Set History) deletes cached data and downloads fresh copies on restart while preserving deletion and cleanup exclusions.
 - **Card Pool:** View the cards you have drafted. Features a **"Switch to Visual View"** button to stack your cards into mana curve columns exactly like MTG Arena does.
-- **Deck Builder:** A fully interactive deck construction environment combining Auto-Generation and manual Custom building. Suggested builds use overall card ratings and score splashes by the number of splash spell copies. The custom builder includes **Auto Lands**, a basics toolbar, and live deck size validation.
+- **Deck Builder** lets you edit a suggested deck or build your own. The dropdown shows up to five final builds. It keeps the 16-land alternative and Safe Core when available, and filters out other decks more than five Power behind the leader. Edits made during a simulation or Auto-Optimize take precedence over the background result.
 - **Comparisons:** Search and add multiple cards to directly compare their stats side-by-side.
 - **Tier Lists:** Import and manage custom tier lists from the 17Lands API.
 
@@ -221,7 +221,7 @@ simulation lets each advisor pick its own cards and grades both resulting decks
 with the same deck scorer.
 The [Experiments guide](Tools/Experiments/README.md) shows how to compare
 draft policies or deck builders on the same sample using separate ratings
-for building and grading.
+for building and grading. For early-format experiments, `early.py` builds a matched pair of ratings from the opening days and games after day 14. Both exclude the drafts under study.
 
 See the [lane-accuracy results](experiments/2026-11-15-lane-accuracy/RESULTS.md)
 and [joint-removal replay](experiments/2026-11-15-joint-removals/RESULTS.md)
@@ -252,7 +252,9 @@ poetry run pytest Tools/DeckScoreFit/tests
 poetry run pytest Tools/Experiments/tests
 ```
 
-To run tests with coverage reporting:
+Run the JavaScript suite from the repository root with `npm --prefix Tools/TierScraper17Lands ci` followed by `npm --prefix Tools/TierScraper17Lands test -- --runInBand`.
+
+For Python coverage, run
 ```bash
 poetry run pytest tests/ --cov=src
 ```
@@ -295,7 +297,7 @@ The Python dependency audit remains blocking. Pillow 13.0.0 has an upstream [Ima
 5. Update the README version summary and the current version in `docs/00-system-overview.md`, then commit and push the release branch.
 6. Validate the release branch as described above, then merge your Pull Request into your main branch. The release publishes automatically only after the full tests and all three platform builds and smoke tests pass.
 
-Merging without a version bump replaces the downloads on the existing release after validation. Bump the version to preserve the previous downloads. The Linux build runs `--smoke-ui` under Xvfb to check Tk initialization, a themed combobox and Pillow image rendering in the packaged executable.
+If the tag already belongs to another commit, the workflow validates the build and skips publication. The Linux build runs `--smoke-ui` under Xvfb to check Tk initialization, a themed combobox and Pillow image rendering in the packaged executable.
 
 ### Building Locally
 

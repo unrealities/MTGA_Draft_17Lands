@@ -7,28 +7,6 @@ from src.configuration import Configuration
 from src.ui.styles import Theme
 from src.constants import DATA_FIELD_NAME
 
-def test_auto_lands_counts_stacked_spell_copies():
-    from types import SimpleNamespace
-    from src.sealed_logic import SealedSession
-    from src import constants
-
-    pool = [
-        {"name": f"Spell {i}", "count": 2 if i < 3 else 1,
-         "types": ["Creature"], "colors": ["G"], "mana_cost": "{1}{G}", "cmc": 2}
-        for i in range(20)
-    ]
-    session = SealedSession("auto_lands")
-    session.load_pool(pool)
-    for card in pool:
-        session.move_to_main(card["name"], card["count"])
-    studio = SimpleNamespace(session=session, _refresh_data=MagicMock(), _refresh_tabs=MagicMock())
-
-    SealedStudioWindow._apply_auto_lands(studio)
-
-    main, _ = session.get_active_deck_lists()
-    assert sum(c.get("count", 1) for c in main) == 40
-    assert sum(c["count"] for c in main if c["name"] in constants.BASIC_LANDS) == 17
-
 def test_clipboard_round_trip_keeps_sideboard_out_of_main():
     from types import SimpleNamespace
     from src.card_logic import copy_deck
@@ -188,6 +166,24 @@ class TestSealedStudio:
             assert studio.view_mode == "visual"
             studio._toggle_view()
             assert studio.view_mode == "list"
+
+    def test_stats_count_every_copy(self, root, mock_app_context):
+        pool = [
+            {"name": "Bear", "types": ["Creature"], "cmc": 2, "colors": ["G"],
+             "mana_cost": "{1}{G}", "count": 23},
+        ]
+        mock_app_context.orchestrator.scanner.current_draft_id = "test_sealed_stats"
+        with patch("src.ui.windows.sealed_studio.ThreadPoolExecutor"):
+            studio = SealedStudioWindow(
+                root, mock_app_context, Configuration(), pool, MagicMock()
+            )
+        studio._add_all_to_deck()
+        for _ in range(17):
+            studio._add_basic("Forest")
+
+        assert studio.lbl_comp_stats.cget("text") == (
+            "Creatures: 23\nSpells: 0\nLands: 17\nAvg CMC: 2.00"
+        )
 
     def test_filter_interactions(self, root, mock_app_context, mock_pool):
         """Verify that unchecking filter boxes removes cards from the pool views."""
@@ -398,7 +394,7 @@ class TestSealedStudio:
             mock_open_file.assert_not_called()
             # Falls back to the clipboard and the usual warning.
             mock_messagebox.showwarning.assert_called_once()
-            assert "Plains" in root.clipboard_get()
+            assert "Grizzly Bears" in root.clipboard_get()
 
     def test_clear_and_add_all(self, root, mock_app_context, mock_pool):
         """Verify Clear and Add All buttons bulk move cards between arrays."""

@@ -4,6 +4,7 @@ import ssl
 import re
 import sys
 import certifi
+from functools import cached_property
 from typing import Tuple
 from src.logger import create_logger
 
@@ -18,9 +19,11 @@ class AppUpdate:
     def __init__(self):
         self.version: str = ""
         self.file_location: str = ""
-        self.context: ssl.SSLContext = ssl.create_default_context(
-            cafile=certifi.where()
-        )
+
+    @cached_property
+    def context(self) -> ssl.SSLContext:
+        """Loading the certificates is slow, so wait until a request needs them."""
+        return ssl.create_default_context(cafile=certifi.where())
 
     def retrieve_file_version(
         self, search_location: str = UPDATE_LATEST_URL
@@ -52,8 +55,7 @@ class AppUpdate:
     @staticmethod
     def __parse_version(tag_name: str) -> str:
         """Read "4.38" from a release tag such as MTGA_Draft_Tool_V0438 or v4.38."""
-        # The digits are the version in hundredths, so V0440 is "4.4", the same
-        # text bump_version.py writes to APPLICATION_VERSION.
+        # V0440 parses as "4.4". The updater compares it numerically with "4.40".
         match = re.search(r"V(\d{3,})", tag_name, re.IGNORECASE)
         if match:
             return str(int(match.group(1)) / 100)

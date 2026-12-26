@@ -148,7 +148,13 @@ Run both replays and the report for each dataset, using separate output
 directories for the two pairs. Compare the rebuilt and held-out runs to
 measure the effect of including the sampled drafts' games. The rebuild counts
 card copies for game-in-hand and games-not-seen rates, and excludes tutored
-copies from games-not-seen counts.
+copies from games-not-seen counts. The dataset template can store game counts
+in `samples` or the older `gih` field. A published overall win rate without a
+usable count stops the rebuild so the original rate cannot leak into it.
+
+For an experiment that builds every deck on early ratings and grades it on
+later games, use [the experiment kit](../Experiments/README.md). Its matched
+files exclude the sampled drafts from both periods.
 
 Sampling reads the whole dump (about a minute); replaying 300 drafts through
 one copy of the advisor takes about 20 seconds.
