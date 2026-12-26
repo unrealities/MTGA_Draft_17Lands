@@ -145,3 +145,18 @@ def test_resolution_refresh_runs_when_log_is_unchanged(orchestrator):
         orchestrator.run()
     orchestrator.scanner.draft_data_search.assert_not_called()
     assert orchestrator.update_queue.get_nowait() == "REFRESH"
+
+
+@pytest.mark.parametrize("result", [{"return_value": False}, {"side_effect": OSError}])
+def test_requested_scan_always_refreshes(orchestrator, result):
+    """Reload shows a loading overlay that only a refresh takes down."""
+    with patch.object(orchestrator, "check_for_updates", **result):
+        orchestrator.step_process()
+        assert orchestrator.update_queue.empty()
+
+        orchestrator.trigger_full_scan()
+        orchestrator.step_process()
+        assert orchestrator.update_queue.get_nowait() == "REFRESH"
+
+        orchestrator.step_process()
+        assert orchestrator.update_queue.empty()

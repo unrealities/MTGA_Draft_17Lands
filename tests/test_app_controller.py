@@ -191,3 +191,8 @@ class TestAppController:
             [], 1, current_pack=1, cards_per_pick=cards_per_pick,
             number_of_players=number_of_players,
         )
+
+    def test_deep_sync_keeps_the_draft_status(self, mock_app):
+        """The status already says "Pack 1 Pick 1" or which dataset is missing."""
+        AppController(mock_app).execute_deep_sync()
+        mock_app.vars["status_text"].set.assert_not_called()

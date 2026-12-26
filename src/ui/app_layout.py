@@ -204,17 +204,7 @@ class AppLayoutManager:
                     if sash_pos > Theme.scaled_val(50) and self.tabs_visible:
                         self.splitter.sashpos(0, sash_pos)
 
-                    dash_sash = getattr(
-                        self.config.settings, "dashboard_sash", Theme.scaled_val(800)
-                    )
-                    if dash_sash > Theme.scaled_val(50) and hasattr(
-                        self.dashboard, "h_splitter"
-                    ):
-                        curr_w = self.dashboard.winfo_width()
-                        if curr_w > Theme.scaled_val(200):
-                            safe_sash = min(dash_sash, curr_w - Theme.scaled_val(280))
-                            if safe_sash > Theme.scaled_val(50):
-                                self.dashboard.h_splitter.sashpos(0, safe_sash)
+                    self.dashboard.restore_sash()
                 except Exception:
                     pass
 
