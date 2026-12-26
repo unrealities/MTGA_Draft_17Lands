@@ -23,7 +23,7 @@ The engine does not "lock in" colors based on the first few picks. It uses recen
 Instead of evaluating a card globally (e.g., its win rate across all 17Lands users), the engine identifies your leading "Color Pair" (e.g., Blue-Black/UB) and prioritizes data for that specific pairing.
 
 - **Gravity Logic:** The engine scores all 10 possible color pairs based on the weighted power of cards in your pool and the presence of "Gold" cards that reward specific pairs.
-- **Pair win rate:** Once your pool has a leading pair, a card scores at its GIH WR in that pair if it has at least 10 samples there, and at its overall GIH WR otherwise. This is the same at every pick, in Pick-Two drafts too. The rate isn't shrunk toward the overall one for having few games. The supporting replays used whole-format data, so they don't establish how this behaves during a new set's first days.
+- **Pair win rate:** Once your pool has a leading pair, a card scores at its GIH WR in that pair, or at its overall GIH WR if 17Lands shows none there. This is the same at every pick, in Pick-Two drafts too. A pair's rate from n games in hand counts n / (n + 1,000), and the overall rate counts for the rest: 500 games move a card a third of the way to its pair's rate, 9,000 games nine tenths. Suggest Deck and value to the deck read pair rates the same way. In simulated drafts of 400 17Lands drafts in each of 15 sets, with ratings from a set's first two weeks, decks came out about 0.08 win rate points better from the second day on.
 - **Cards with no win rate yet:** 17Lands hides a card's win rate until it has 500 games in hand, so on a set's first day most cards have none. Such a card is scored at an estimate from its average pick: the format's mean plus 0.25 standard deviations for each pick it goes earlier than 4.5, or minus as much for each pick later. Lane detection, value to the deck and Suggest Deck use it too. Tables still show "-", and the card's reasons say **Win rate estimated from average pick**. In simulated drafts of 400 17Lands drafts in each of 15 sets, with first-day ratings, decks came out 1.4 win rate points better on the deck score and 1.7 on a second model of deck strength (standard error 0.4). From the second day on the difference was too small to tell from zero.
 - **Removed ramp (after 4.38):** The pair's edge over the overall rate used to be weighted 0.65 at a pack's first pick, rising to 1.3 at the 15th. In simulated drafts of 1,000 17Lands drafts in each of 19 sets, decks came out as good without the ramp: -0.004 win rate points on the deck score and -0.001 on a second model of deck strength.
 - **Counted once:** The pair's win rate enters the score only through this base score; there is no separate bonus for cards that do better in the pair than overall. When the pair's rate moves a card's score by 5 points or more (a third of a standard deviation), its reasons say so, for example **Better in UB (+6.2)** or **Worse in UB (-5.4)**.
@@ -212,9 +212,9 @@ do not directly prescribe replacement pick weights.
 `engine` and `no-shrinkage` variants to reproduce published reports. The
 pre-4.32 `engine` shrinks the pair rate toward the overall rate for small
 samples. `no-shrinkage` skips that step but still blends 95% of the pair rate
-with 5% of the overall rate. At every pick, the live advisor uses the full pair
-rate if it is positive and has at least 10 samples. Otherwise, it uses the
-overall rate.
+with 5% of the overall rate. At every pick, the live advisor counts a pair
+rate from n games by n / (n + 1,000) and the overall rate for the rest
+(section 3).
 
 The [19-set study](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/simplify-four/experiments/2026-12-23-simplify-four/RESULTS.md)
 tested the pair weighting, IWD bonus, on-lane bonus and curve build removals

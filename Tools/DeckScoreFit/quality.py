@@ -46,7 +46,8 @@ ENGINE_WEIGHT = 0.6 + 0.7 * 7.5 / 15
 # Historical rating-parts/pair-parts experiments use the pre-4.32 engine as
 # their baseline. Keep these names and definitions stable for reproduction;
 # the live advisor stopped shrinking pair rates in #259 (4.32), and stopped
-# blending them with the overall rate after 4.38.
+# blending them with the overall rate after 4.38. It shrinks them again since the
+# early-ratings experiment, by n / (n + 1000) (src/card_utils.py).
 # name: (blend weight, shrink, IWD premium, power bonus)
 VERSIONS = {
     "engine": (ENGINE_WEIGHT, True, True, True),
