@@ -44,24 +44,35 @@ class TestSplashWindow:
             # Case insensitive check as the splash forces upper
             assert splash.status_var.get().upper() == "WORKING"
 
-    def test_splash_handles_task_exception(self, root):
-        """Verify background exceptions are caught and displayed."""
+    @pytest.mark.parametrize("fails_in", ["task", "on_complete"])
+    def test_startup_failure_closes_splash_then_reports_and_exits(
+        self, root, fails_in
+    ):
+        """The splash is topmost, so it must be gone before the message opens."""
 
-        def broken_task(progress_cb):
+        def fail(*args):
             raise RuntimeError("Database Locked")
+
+        task = fail if fails_in == "task" else MagicMock()
+        on_complete = fail if fails_in == "on_complete" else MagicMock()
+        steps = []
 
         with (
             patch("tkinter.Toplevel.wm_overrideredirect"),
-            patch("tkinter.messagebox.showerror") as mock_err,
+            patch.object(SplashWindow, "close", lambda self: steps.append("close")),
+            patch(
+                "tkinter.messagebox.showerror",
+                side_effect=lambda *args: steps.append("message"),
+            ) as mock_err,
+            patch.object(root, "destroy", side_effect=lambda: steps.append("exit")),
         ):
-            splash = SplashWindow(root, broken_task, MagicMock())
+            SplashWindow(root, task, on_complete)
 
             for _ in range(20):
                 root.update()
-                if "ERROR" in splash.status_var.get():
+                if steps:
                     break
                 time.sleep(0.05)
 
-            assert splash.status_var.get() == "LOAD ERROR"
-            mock_err.assert_called_once()
-            assert "Database Locked" in mock_err.call_args[0][1]
+        assert steps == ["close", "message", "exit"]
+        assert "Database Locked" in mock_err.call_args[0][1]

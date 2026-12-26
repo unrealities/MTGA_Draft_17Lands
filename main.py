@@ -298,21 +298,17 @@ def main():
         )
 
         def on_ready(data, splash):
-            try:
-                splash.close()
-                root.update()
-                app = DraftApp(root, data["scanner"], data["config"])
+            # SplashWindow reports any error raised here and exits.
+            splash.close()
+            root.update()
+            app = DraftApp(root, data["scanner"], data["config"])
 
-                # 1. Show the window skeleton immediately
-                root.deiconify()
+            # 1. Show the window skeleton immediately
+            root.deiconify()
 
-                # 2. Immediately trigger Phase 1 (Geometry & Data Sync)
-                # We use a very short delay (10ms) to ensure the window is 'active'
-                root.after(10, app._perform_boot_sync)
-
-            except Exception as e:
-                logger.error(f"Launch Error: {e}", exc_info=True)
-                root.destroy()
+            # 2. Immediately trigger Phase 1 (Geometry & Data Sync)
+            # We use a very short delay (10ms) to ensure the window is 'active'
+            root.after(10, app._perform_boot_sync)
 
         # Launch non-blocking Splash
         SplashWindow(

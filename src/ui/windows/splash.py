@@ -7,13 +7,13 @@ import tkinter
 from tkinter import ttk, messagebox
 import threading
 import queue
-import logging
 from typing import Callable, Any, Optional
 
+from src.logger import create_logger
 from src.ui.styles import Theme
 from src import constants
 
-logger = logging.getLogger(__name__)
+logger = create_logger()
 
 
 class SplashWindow:
@@ -138,7 +138,8 @@ class SplashWindow:
                     try:
                         self.on_complete(data, self)
                     except Exception as e:
-                        self._handle_critical_error(f"Post-Load UI Error: {e}")
+                        logger.exception("Opening the main window failed.")
+                        self._handle_critical_error(str(e))
                     return
                 elif msg_type == "error":
                     self._handle_critical_error(data)
@@ -148,12 +149,11 @@ class SplashWindow:
             self.root.after(20, self._check_queue)
 
     def _handle_critical_error(self, message: str) -> None:
-        """Stops animation and alerts user of startup failure."""
-        logger.error(message)
-        self.status_var.set("LOAD ERROR")
-        if self.show_ui and hasattr(self, "progress"):
-            self.progress.stop()
+        """Tell the user why startup failed, then exit."""
+        # The splash stays on top of other windows and would cover the message.
+        self.close()
         messagebox.showerror("Startup Error", f"Failed to start:\n\n{message}")
+        self.root.destroy()
 
     def close(self) -> None:
         """Explicitly closes the splash window."""

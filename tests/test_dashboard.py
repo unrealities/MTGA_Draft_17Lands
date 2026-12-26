@@ -275,3 +275,59 @@ class TestDashboardFrame:
         assert siblings.index(dashboard.advisor_panel) < siblings.index(
             dashboard.signal_container
         )
+
+
+class TestDashboardStartup:
+    @pytest.fixture
+    def dashboard(self):
+        config = Configuration()
+        config.settings.dashboard_sash = 800
+        return DashboardFrame(
+            tkinter.Tk(), config, MagicMock(), MagicMock(), MagicMock()
+        )
+
+    def test_sash_is_restored_once_the_splitter_is_wide_enough(self, dashboard):
+        """Set on a 1 px wide splitter, the sash clamps to 0 and hides the pack."""
+        splitter = dashboard.h_splitter
+        with (
+            patch.object(splitter, "winfo_width", return_value=1) as width,
+            patch.object(splitter, "sashpos") as sashpos,
+            patch.object(dashboard, "after_idle", side_effect=lambda f: f()),
+        ):
+            dashboard.restore_sash()
+            sashpos.assert_not_called()
+
+            width.return_value = 600
+            dashboard._on_splitter_resize(MagicMock())
+            assert 50 < sashpos.call_args.args[1] < 600
+
+            width.return_value = 1400
+            dashboard._on_splitter_resize(MagicMock())
+            sashpos.assert_called_with(0, 800)
+
+            # Later resizes leave the sash alone.
+            sashpos.reset_mock()
+            dashboard._on_splitter_resize(MagicMock())
+            sashpos.assert_not_called()
+
+    def test_dragging_the_sash_ends_the_restore(self, dashboard):
+        with (
+            patch.object(dashboard.h_splitter, "sashpos", return_value=300),
+            patch.object(dashboard, "after_idle") as after_idle,
+        ):
+            assert dashboard._sash_pending
+            dashboard._on_sash_drag_end(MagicMock())
+            dashboard._on_splitter_resize(MagicMock())
+        assert dashboard.configuration.settings.dashboard_sash == 300
+        after_idle.assert_not_called()
+
+    def test_welcome_page_shows_without_datasets(self, dashboard, tmp_path, monkeypatch):
+        monkeypatch.setattr(constants, "SETS_FOLDER", str(tmp_path))
+        dashboard._update_dashboard_state()
+        assert dashboard.no_data_frame.winfo_manager() == "grid"
+        assert not dashboard.waiting_frame.winfo_manager()
+
+        (tmp_path / f"OTJ_PremierDraft_All_{constants.SET_FILE_SUFFIX}").touch()
+        dashboard._update_dashboard_state()
+        assert not dashboard.no_data_frame.winfo_manager()
+        assert dashboard.waiting_frame.winfo_manager() == "grid"
