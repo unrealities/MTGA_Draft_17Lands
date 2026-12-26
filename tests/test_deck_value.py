@@ -126,3 +126,39 @@ def test_tier_grade_contributes_to_deck_value_when_card_lacks_data(metrics):
     tier.ratings = {"New Rare": MagicMock(rating="A+")}
     values = marginal_values([rare], pool, metrics, {"expert": tier})
     assert values["New Rare"] > 0
+
+
+TEMPLE = {
+    "name": "Temple",
+    "types": ["Land"],
+    "colors": ["W"],
+    "mana_cost": "",
+    "cmc": 0,
+    "tags": [],
+    "oracle_text": "{T}: Add {W}.\n{3}{W}, {T}: Put a +1/+1 counter on each creature you control.",
+    "deck_colors": {"All Decks": {"gihwr": 60.0, "iwd": 6.0}},
+}
+
+
+def test_a_strong_land_adds_its_points_to_the_deck(metrics):
+    pool = pool_of(["W"], 12) + pool_of(["U"], 11)
+    ordinary = {**TEMPLE, "name": "Plain Land", "deck_colors": {"All Decks": {"gihwr": 60.0, "iwd": 0.0}}}
+    values = marginal_values([TEMPLE, ordinary], pool, metrics)
+    points = deck_value.strong_land_points(TEMPLE, ["W", "U"])
+    assert points > 1
+    assert values["Temple"] == pytest.approx(0.80 * points)
+    assert values["Plain Land"] == pytest.approx(0.0)
+
+
+def test_each_copy_of_a_strong_land_counts(metrics):
+    deck = pool_of(["W"], 12) + pool_of(["U"], 11)
+    one = deck_value._strong_land_score(deck + [TEMPLE], ["W", "U"])
+    assert one > 0
+    assert deck_value._strong_land_score(
+        deck + [{**TEMPLE, "count": 2}], ["W", "U"]
+    ) == pytest.approx(2 * one)
+
+
+def test_strong_lands_add_nothing_to_three_color_decks(metrics):
+    deck = pool_of(["W"], 8) + pool_of(["U"], 8) + pool_of(["B"], 7) + [TEMPLE]
+    assert deck_value._strong_land_score(deck, ["W", "U", "B"]) == 0.0
