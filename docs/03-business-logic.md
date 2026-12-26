@@ -152,7 +152,7 @@ The weights were fit to about 915,000 17Lands Premier Draft decks over twenty se
 
 Since 4.33, the Monte Carlo simulation's rates are shown with each build and don't change its score; color screw, mana screw and flood penalties are removed.
 
-Draft suggestions generate Consistent, splash and Domain / Soup candidates; the Tempo candidate is removed in 4.33. The best Safe Core is labeled but stays in score order; it is no longer promoted to first place. Sealed Studio still generates its Aggro/Tempo shell using the quick curve builder.
+Draft suggestions generate Consistent, splash and Domain / Soup candidates; the Tempo candidate is removed in 4.33. In the splash build, off-color cards compete with the pair's own on rating, up to two cards, or three with three fixing sources for the color. A pair gets no splash build if none of them makes the deck. Through 4.39 the best one always replaced the 23rd spell. On 95,000 17Lands pools from 19 sets, this rated about 0.05 win rate points better by two models of deck strength, on average over all decks. The best Safe Core is labeled but stays in score order; it is no longer promoted to first place. Sealed Studio still generates its Aggro/Tempo shell using the quick curve builder.
 
 The **estimated record** (`[Est: 3.5 wins]`) converts the score to game-win log odds using `0.1503 + 0.05048 × (score − 75)`. It then estimates wins in a Premier Draft event that ends at 7 wins or 3 losses, or in three best-of-three Traditional Draft matches.
 
@@ -189,7 +189,7 @@ Added in v4.15, the application includes a dedicated workspace for Sealed deckbu
 
 - **AI Shell Generator:** Because Sealed pools contain 90+ cards, it's difficult to find the correct lane manually. The AI evaluates the pool and generates the Top 3 mathematically optimal 40-card shells on demand:
   1. **Safe 2-Color:** The best 2-color pair, built from its strongest playables.
-  2. **Greedy Splash:** Automatically forces the best off-color Bomb into the deck, adding the pool's useful fixing lands. Its score uses the same splash adjustment as draft suggestions.
+  2. **Greedy Splash:** Adds the best off-color cards of one color where they rate above the pair's own, and the pool's useful fixing lands. It is left out if none does. Its score uses the same splash adjustment as draft suggestions.
   3. **Aggro/Tempo:** Filters the secondary best color pair through a strict CMC penalty to build a low-to-the-ground deck.
 - **Visual Deckbuilder:** A 1-to-1 recreation of the MTGA client's column-based (CMC sorted) drag-and-drop workspace, complete with real-time image caching via the `ThreadPoolExecutor`.
 
