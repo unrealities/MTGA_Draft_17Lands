@@ -1,3 +1,12 @@
+===================== RELEASE NOTES 4.40 =====================
+* [Startup] Faster log scans and deferred loading of simulation and network dependencies bring up the main window sooner. The dashboard shows download instructions when data is missing, Reload clears its overlay after an empty scan, and the splash screen closes before a startup error appears (Chopezzz, #334, #335).
+* [Startup] Closing on the welcome or waiting page preserves the pack table's divider. Older logs with carriage-return line endings still replay (unrealities, #334, #335).
+* [Draft Advisor] Picks give more weight to a pair's win rate as the sample grows. When 17Lands has no win rate yet, the Advisor can estimate one from average pick and labels the estimate in its explanation. The separate on-color bonus is gone (JamesYouL2, #327, #329, #330).
+* [Suggest Deck] Splash cards compete with the main colors on rating. Compare up to five builds, including Safe Core when available. If the leading 17-land deck has a suitable spare spell, a 16-land alternative appears second (JamesYouL2, #331, #332, #333).
+* [Deck Builder] Sealed Studio counts every copy in its stats and curve. Deck windows share editing and land allocation rules. Only the five ordinary basics are free. Custom Deck applies Auto Lands immediately and simulates in the background (Chopezzz, #311).
+* [Deck Builder] Auto Lands counts retained snow basics and covers spells missing printed costs. Color labels, warnings and swap advice follow the build's mana requirements. The dropdown waits for the final rankings, and edits discard outdated background results and errors (unrealities, #311, #332, #333).
+* [Experiments] Compare builds based on a set's opening days against ratings from games after day 14 (JamesYouL2, #328). The experiment kit checks that both files came from the same run and excluded the drafts being evaluated (unrealities, #328).
+
 ===================== RELEASE NOTES 4.39 =====================
 * [Draft Advisor] Once you have a leading color pair, picks use the card's full win rate in that pair when at least 10 samples support it. From pack two, off-color cards get a single penalty. Spells with two or more off-color mana symbols still get a steeper penalty when fixing is scarce (JamesYouL2, #309, #322).
 * [Draft Advisor] Pick scores still consider how much a card improves your deck. The Advisor drops the separate bonuses for creatures, removal, fixing, two-drops and high IWD. It also builds fewer candidate decks per pick. Sealed Studio keeps its curve build (JamesYouL2, #320, #323, #324).

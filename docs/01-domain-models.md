@@ -13,6 +13,7 @@ type Card = {
   name: string // Sanitized English name
   cmc: number // Base Converted Mana Cost
   mana_cost: string // Raw string (e.g., "{1}{W}{U}")
+  count?: number // Copies in a stacked deck or sideboard entry
   types: string[] // Supertypes: ["Creature", "Artifact"]
   colors: string[] // ["W", "U"] (Sorted WUBRG!)
   tags: string[] // Scryfall semantic roles: ["removal", "fixing_ramp"]
@@ -21,7 +22,10 @@ type Card = {
       gihwr: number // Games in Hand Win Rate (0.0 - 100.0)
       alsa: number // Average Last Seen At (1.0 - 15.0)
       iwd: number // Improvement When Drawn
-      samples: number // Sample size for statistical confidence
+      samples?: number // Games in hand, including an explicit zero
+      gih?: number // Legacy game count when samples is missing
+      ata?: number // Average pick
+      gihwr_estimate?: number // Derived All Decks estimate used for scoring
     }
   }
 }
@@ -83,3 +87,15 @@ interface Recommendation {
   tags: string[] // Scryfall semantic tags
 }
 ```
+
+## 5. Decks and build context
+
+`src/deck.py` stores the main deck and sideboard as tuples with one entry per
+card name on each side. A move returns a new `Deck`. Stats and mana demand
+weight each entry by its copy count. Only the five ordinary basic lands can
+be added without a copy in the pool.
+
+Suggestions carry a `BuildContext` with the builder's preferred colors,
+splash colors and original pool size. Manual spell edits clear that context.
+Land edits preserve it. The 16-land alternative shares the scoring context
+with the original and derives its own label, identity, sideboard and simulation.

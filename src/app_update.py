@@ -55,8 +55,7 @@ class AppUpdate:
     @staticmethod
     def __parse_version(tag_name: str) -> str:
         """Read "4.38" from a release tag such as MTGA_Draft_Tool_V0438 or v4.38."""
-        # The digits are the version in hundredths, so V0440 is "4.4", the same
-        # text bump_version.py writes to APPLICATION_VERSION.
+        # V0440 parses as "4.4". The updater compares it numerically with "4.40".
         match = re.search(r"V(\d{3,})", tag_name, re.IGNORECASE)
         if match:
             return str(int(match.group(1)) / 100)
