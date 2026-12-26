@@ -10,6 +10,8 @@ The application is a **Reactive Overlay & Data Warehouse** for Magic: The Gather
 - **Input:** Tails `Player.log` (UTF-8) on a background thread (`ArenaScanner`).
 - **Zero-Day Resolution:** Joins local MTGA SQLite DB tables to resolve internal `GrpId`s to English card names before 17Lands updates.
 - **State:** Tracks Draft Pack, Missing Wheel Cards, and Taken Pool via persistent JSON state memory.
+- **Decks** use the shared `Deck` model in `src/deck.py`. Preserve copy counts, the sideboard and the imported build's color preferences. See [Domain models](01-domain-models.md#5-decks-and-build-context).
+- **Scoring** uses `src/card_utils.py` for estimated overall win rates and sample-weighted pair rates. Tables display the recorded rates. See [Business logic](03-business-logic.md).
 - **Output:** Renders a floating UI table ranking cards by a contextual "Score" (0-100), and provides a Monte Carlo simulation engine and Sealed Studio for deck optimization.
 
 ## 2. Critical Constraints
@@ -27,6 +29,7 @@ type Card = {
   name: string // Sanitized English name
   cmc: number // Base Converted Mana Cost
   mana_cost: string // Raw string (e.g., "{1}{W}{U}")
+  count?: number // Copies in a stacked entry
   types: string[] // Supertypes: ["Creature", "Artifact"]
   colors: string[] // ["W", "U"] (Sorted WUBRG!)
   tags: string[] // Scryfall semantic roles: ["removal", "fixing_ramp"]
@@ -35,7 +38,10 @@ type Card = {
       gihwr: number // Games in Hand Win Rate (0.0 - 100.0)
       alsa: number // Average Last Seen At (1.0 - 15.0)
       iwd: number // Improvement When Drawn
-      samples: number // Sample size for statistical confidence
+      samples?: number // Games in hand
+      gih?: number // Legacy count
+      ata?: number // Average pick
+      gihwr_estimate?: number // All Decks scoring estimate
     }
   }
 }

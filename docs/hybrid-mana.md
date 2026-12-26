@@ -22,9 +22,9 @@ A symbol that generic mana (`{2/U}`) or life (`{U/P}`) can also pay is
 
 Uses:
 
-- **Color feasibility and lane bonuses:** every required symbol must have an
-  option in the lane. A playable hybrid gets the same on-color treatment as an
-  equivalent spell with a solid pip.
+- **Color feasibility.** Every required symbol needs a payment option in the
+  lane. The Advisor uses this check for off-color penalties from pack two.
+  A playable hybrid receives no separate on-color bonus.
 - **Splash feasibility (deck builder):** every off-color symbol must have an option the
   fixing supports. `{U/R}` can use red fixing; `{G/U}{B}` in green still
   needs black fixing. The greedy builder's double-pip splash requires mana
@@ -36,7 +36,10 @@ Uses:
   colors, then the fewest colors; all 32 subsets of WUBRG are checked, so card
   order and `G/U` vs `U/G` don't matter. Each symbol is then paid with a
   declared color when it can be, then the color with the most solid pips.
-  This picks a color plan, not the probability-optimal mana base.
+  Auto Lands, color warnings and curve swap advice use that plan. If a
+  red-green build pays for `{G/U}` with green, that symbol alone cannot
+  qualify a blue-only sideboard spell. Adding a 24th spell to make a
+  16-land alternative recalculates the color requirements and label.
 
 ## Not covered
 

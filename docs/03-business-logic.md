@@ -23,7 +23,7 @@ The engine does not "lock in" colors based on the first few picks. It uses recen
 Instead of evaluating a card globally (e.g., its win rate across all 17Lands users), the engine identifies your leading "Color Pair" (e.g., Blue-Black/UB) and prioritizes data for that specific pairing.
 
 - **Gravity Logic:** The engine scores all 10 possible color pairs based on the weighted power of cards in your pool and the presence of "Gold" cards that reward specific pairs.
-- **Pair win rate:** Once your pool has a leading pair, a card scores at its GIH WR in that pair if it has at least 10 samples there, and at its overall GIH WR otherwise. This is the same at every pick, in Pick-Two drafts too. The rate isn't shrunk toward the overall one for having few games. The supporting replays used whole-format data, so they don't establish how this behaves during a new set's first days.
+- **Pair win rate.** The Advisor weights a card's rate in the leading pair by `n / (n + 1000)`, where `n` counts games in hand. The remaining weight goes to the overall rate. At 500 games the pair contributes one third, at 9,000 it contributes 90%. An explicit zero gives the pair no weight. Older datasets supply `gih` when `samples` is absent. Without either count or an overall rate the pair rate stays unchanged. A missing pair rate falls back to the overall rate. Suggest Deck uses the same adjusted pair rate when rating spells, with its existing 70% pair and 30% overall blend when both are available.
 - **Cards with no win rate yet:** 17Lands hides a card's win rate until it has 500 games in hand, so on a set's first day most cards have none. Such a card is scored at an estimate from its average pick: the format's mean plus 0.25 standard deviations for each pick it goes earlier than 4.5, or minus as much for each pick later. Lane detection, value to the deck and Suggest Deck use it too. Tables still show "-", and the card's reasons say **Win rate estimated from average pick**. In simulated drafts of 400 17Lands drafts in each of 15 sets, with first-day ratings, decks came out 1.4 win rate points better on the deck score and 1.7 on a second model of deck strength (standard error 0.4). From the second day on the difference was too small to tell from zero.
 - **Removed ramp (after 4.38):** The pair's edge over the overall rate used to be weighted 0.65 at a pack's first pick, rising to 1.3 at the 15th. In simulated drafts of 1,000 17Lands drafts in each of 19 sets, decks came out as good without the ramp: -0.004 win rate points on the deck score and -0.001 on a second model of deck strength.
 - **Counted once:** The pair's win rate enters the score only through this base score; there is no separate bonus for cards that do better in the pair than overall. When the pair's rate moves a card's score by 5 points or more (a third of a standard deviation), its reasons say so, for example **Better in UB (+6.2)** or **Worse in UB (-5.4)**.
@@ -118,14 +118,16 @@ The score also asks how much each card would add to the deck the pool can make.
 
 ## 10. Interactive Deck Building & AI Optimization
 
+Custom Deck, Suggest Deck and Sealed Studio share `src/deck.py`. A `Deck` is one main deck plus its sideboard, and every edit returns a new one. Plains, Island, Swamp, Mountain and Forest are free: they can always be added, disappear when removed, and are never listed in a sideboard or its export, even if they were drafted. Snow-covered basics and Wastes are limited to the copies in the pool, like any other card. If the deck is edited while Custom Deck simulates or optimizes it, the result is discarded and the panel asks to run it again.
+
 ### A. Frank Karsten Mana Base Engine ("Auto-Lands")
 
-Users can click a single button to perfectly balance their lands using Pro-Tour heuristics:
+Auto Lands assigns basic lands to meet the deck's colored mana requirements.
 
 - **Pip Volume Calculation:** Counts the exact number of specific colored mana symbols.
 - **Universal Fixer Detection:** Explicitly identifies Treasure-makers, Fetchlands, and "Any Color" dorks.
-- **Hybrid Mana Resolution:** Pays hybrid mana (e.g., `{W/U}`) with a color the deck already plays; `{2/U}` and `{U/P}` never force a color. Castability, splash checks, mana allocation and deck labels share these rules; see [hybrid-mana.md](hybrid-mana.md).
-- **Allocation (4.33):** Auto Lands uses the pip-based mana allocation rule directly, without simulating land permutations. It fills `max(0, 40 − spell copies)` land slots, retains nonbasics that fit, moves trimmed nonbasic copies to the sideboard, and replaces the basics.
+- **Hybrid Mana Resolution:** Pays hybrid mana (e.g., `{W/U}`) with a color the deck already plays; `{2/U}` and `{U/P}` never force a color. Castability, splash checks, mana allocation, deck labels and the color requirements shown in the deck stats share these rules; see [hybrid-mana.md](hybrid-mana.md).
+- **Allocation.** Custom Deck and Sealed Studio call `Deck.auto_lands`. It fills `max(0, 40 − spell copies)` land slots. Drafted lands that fit stay in the deck, including snow-covered basics and Wastes. Excess lands return to the sideboard, starting with the lowest overall rating. Retained snow basics contribute one source each before the five free basics are allocated. A missing printed mana cost contributes one pip per listed color, including a fourth color in a Soup build. Custom Deck applies the lands immediately and simulates the result in the background.
 - **Splash Starvation Protection:** Strictly caps basic land allocations for splash colors to prevent main-color starvation.
 
 ### B. Monte Carlo Simulation
@@ -154,7 +156,11 @@ The weights were fit to about 915,000 17Lands Premier Draft decks over twenty se
 
 Since 4.33, the Monte Carlo simulation's rates are shown with each build and don't change its score; color screw, mana screw and flood penalties are removed.
 
-Draft suggestions generate Consistent, splash and Domain / Soup candidates; the Tempo candidate is removed in 4.33. The best Safe Core is labeled but stays in score order; it is no longer promoted to first place. Sealed Studio still generates its Aggro/Tempo shell using the quick curve builder.
+Draft suggestions generate Consistent, splash and Domain / Soup candidates; the Tempo candidate is removed in 4.33. In the splash build, off-color cards compete with the pair's own on rating, up to two cards, or three with three fixing sources for the color. A pair gets no splash build if none of them makes the deck. Through 4.39 the best one always replaced the 23rd spell. On 95,000 17Lands pools from 19 sets, this rated about 0.05 win rate points better by two models of deck strength, on average over all decks. The best Safe Core is labeled but stays in score order; it is no longer promoted to first place. Sealed Studio still generates its Aggro/Tempo shell using the quick curve builder.
+
+For a first deck with **17 lands**, Suggest Deck offers a **16-land alternative** if a rated, unused spell fits its main colors and a basic can be replaced. It takes the highest-rated eligible spell, retains nonbasics, allocates basics again and recalculates the label and color identity. It appears second because Power does not compare land counts.
+
+The dropdown shows up to **five decks** after evaluation. Progress messages count all candidates, including ones that will be filtered out. The leader, its 16-land alternative and the best Safe Core have reserved places when available. Other builds must differ by at least three cards from every accepted standard build and be within five Power of the leader.
 
 The **estimated record** (`[Est: 3.5 wins]`) converts the score to game-win log odds using `0.1503 + 0.05048 × (score − 75)`. It then estimates wins in a Premier Draft event that ends at 7 wins or 3 losses, or in three best-of-three Traditional Draft matches.
 
@@ -189,11 +195,12 @@ Transitions into a Post-Draft Recap tracking:
 
 Added in v4.15, the application includes a dedicated workspace for Sealed deckbuilding.
 
-- **AI Shell Generator:** Because Sealed pools contain 90+ cards, it's difficult to find the correct lane manually. The AI evaluates the pool and generates the Top 3 mathematically optimal 40-card shells on demand:
+- **AI Shell Generator.** Sealed Studio can generate up to three builds from the pool.
   1. **Safe 2-Color:** The best 2-color pair, built from its strongest playables.
-  2. **Greedy Splash:** Automatically forces the best off-color Bomb into the deck, adding the pool's useful fixing lands. Its score uses the same splash adjustment as draft suggestions.
+  2. **Greedy Splash:** Adds the best off-color cards of one color where they rate above the pair's own, and the pool's useful fixing lands. It is left out if none does. Its score uses the same splash adjustment as draft suggestions.
   3. **Aggro/Tempo:** Filters the secondary best color pair through a strict CMC penalty to build a low-to-the-ground deck.
 - **Visual Deckbuilder:** A 1-to-1 recreation of the MTGA client's column-based (CMC sorted) drag-and-drop workspace, complete with real-time image caching via the `ThreadPoolExecutor`.
+- **Deck edits:** The active build is edited as a `Deck` (`src/deck.py`), one main deck plus its sideboard. Moving a card takes copies from the other side, so a build never uses more copies than the pool has. The deck stats count every copy.
 
 
 ## 13. Evidence and Historical Rating Models
@@ -214,16 +221,17 @@ do not directly prescribe replacement pick weights.
 `engine` and `no-shrinkage` variants to reproduce published reports. The
 pre-4.32 `engine` shrinks the pair rate toward the overall rate for small
 samples. `no-shrinkage` skips that step but still blends 95% of the pair rate
-with 5% of the overall rate. At every pick, the live advisor uses the full pair
-rate if it is positive and has at least 10 samples. Otherwise, it uses the
-overall rate.
+with 5% of the overall rate. At every pick, the live advisor counts a pair
+rate from n games by n / (n + 1,000) and the overall rate for the rest
+(section 3).
 
 The [19-set study](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/simplify-four/experiments/2026-12-23-simplify-four/RESULTS.md)
 tested the pair weighting, IWD bonus, on-lane bonus and curve build removals
 individually and together. Version 4.39 dropped the other three and kept the
-1.1× on-lane bonus, a mix the study did not measure. With that bonus gone too,
-the advisor is the study's version without all four. The study reports model
-estimates for each individual change and for removing all four.
+1.1× on-lane bonus, a mix the study did not measure. Version 4.40 removes
+that bonus too. It also changes the treatment of small samples and unrated
+cards, so the study's results for removing all four do not measure the
+entire 4.40 release.
 
 The [joint-removal replay](../experiments/2026-11-15-joint-removals/RESULTS.md)
 compares the combined simplifications with an earlier engine. Its pools used

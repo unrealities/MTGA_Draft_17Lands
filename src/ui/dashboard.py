@@ -163,7 +163,9 @@ class DashboardFrame(ttk.Frame):
 
         desc1 = ttk.Label(
             center_box,
-            text="No 17Lands dataset is currently loaded. You need to download data before you can draft.",
+            text="No 17Lands data is installed yet. It normally downloads when the app starts. "
+            "If that failed, check your internet connection and restart the app, "
+            "or download a dataset yourself:",
             font=Theme.scaled_font(9),
             justify="center",
         )
@@ -280,6 +282,8 @@ class DashboardFrame(ttk.Frame):
         self.h_splitter = ttk.PanedWindow(self.content_frame, orient=tkinter.HORIZONTAL)
         self.h_splitter.grid(row=0, column=0, sticky="nsew")
         self.h_splitter.bind("<ButtonRelease-1>", self._on_sash_drag_end)
+        self._sash_pending = True
+        self.h_splitter.bind("<Configure>", self._on_splitter_resize)
 
         # --- LEFT: Tables ---
         self.f_left = ttk.Frame(self.h_splitter)
@@ -556,33 +560,15 @@ class DashboardFrame(ttk.Frame):
             self.recovery_frame.grid_remove()
 
         if not has_any_datasets:
-            pass
+            self.no_data_frame.grid(row=0, column=0, sticky="nsew")
         elif has_draft_data:
             if show_recovery:
                 self.recovery_frame.grid(row=0, column=0, sticky="nsew")
             else:
                 self.content_frame.grid(row=0, column=0, sticky="nsew")
 
-                if was_content_hidden and self.sidebar_visible:
-
-                    def fix_sash():
-                        try:
-                            curr_w = self.winfo_width()
-                            if curr_w > 200:
-                                dash_sash = getattr(
-                                    self.configuration.settings,
-                                    "dashboard_sash",
-                                    Theme.scaled_val(800),
-                                )
-                                safe_sash = min(
-                                    dash_sash, curr_w - Theme.scaled_val(280)
-                                )
-                                if safe_sash > Theme.scaled_val(50):
-                                    self.h_splitter.sashpos(0, safe_sash)
-                        except Exception:
-                            pass
-
-                    self.after(50, fix_sash)
+                if was_content_hidden:
+                    self.after(50, self.restore_sash)
         else:
             if self._current_event_set:
                 self.lbl_waiting_title.config(
@@ -834,42 +820,51 @@ class DashboardFrame(ttk.Frame):
                 before=self.signal_container, **self._advisor_pack_opts
             )
 
+    def restore_sash(self):
+        """Move the divider between the pack table and sidebar to its saved position.
+
+        During startup the splitter is 1 px wide and then grows in steps. Setting
+        the divider too early clamps it, which can hide the pack table, so this
+        repeats on each resize until the saved position fits.
+        """
+        if not self.sidebar_visible:
+            return
+        saved = self.configuration.settings.dashboard_sash
+        # Older versions saved 0 when closing from the welcome or waiting page.
+        if saved <= Theme.scaled_val(50):
+            saved = Theme.scaled_val(800)
+        limit = self.h_splitter.winfo_width() - Theme.scaled_val(280)
+        self._sash_pending = limit < saved
+        sash = min(saved, limit)
+        if sash > Theme.scaled_val(50):
+            self.h_splitter.sashpos(0, sash)
+
+    def _on_splitter_resize(self, event):
+        if self._sash_pending:
+            self.after_idle(self.restore_sash)
+
+    def save_sash(self):
+        """Keep the last usable divider position while the pack table is hidden."""
+        if self.sidebar_visible and self.h_splitter.winfo_ismapped():
+            position = self.h_splitter.sashpos(0)
+            if position > Theme.scaled_val(50):
+                self.configuration.settings.dashboard_sash = position
+
     def _on_sash_drag_end(self, event):
-        try:
-            self.configuration.settings.dashboard_sash = self.h_splitter.sashpos(0)
-        except Exception:
-            pass
+        self._sash_pending = False
+        self.save_sash()
 
     def _toggle_sidebar(self):
+        if self.sidebar_visible:
+            self.save_sash()
         self.sidebar_visible = not self.sidebar_visible
         self.rail_btn.config(text="◀" if self.sidebar_visible else "▶")
 
         if self.sidebar_visible:
             self.h_splitter.add(self.sidebar_frame, weight=0)
-
             self.update_idletasks()
-
-            current_width = self.winfo_width()
-            default_sash = (
-                max(Theme.scaled_val(50), current_width - Theme.scaled_val(280))
-                if current_width > Theme.scaled_val(280)
-                else Theme.scaled_val(800)
-            )
-
-            dash_sash = getattr(
-                self.configuration.settings, "dashboard_sash", default_sash
-            )
-            if dash_sash < Theme.scaled_val(
-                50
-            ) or dash_sash >= current_width - Theme.scaled_val(20):
-                dash_sash = default_sash
-
-            self.h_splitter.sashpos(0, dash_sash)
+            self.restore_sash()
         else:
-            try:
-                self.configuration.settings.dashboard_sash = self.h_splitter.sashpos(0)
-            except:
-                pass
             self.h_splitter.forget(self.sidebar_frame)
 
         self.configuration.settings.collapsible_states["sidebar_panel"] = (

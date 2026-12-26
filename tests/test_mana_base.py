@@ -7,6 +7,7 @@ import pytest
 from collections import Counter
 from src.card_logic import build_variant_greedy, simulate_deck
 from src.advisor.mana_base import calculate_dynamic_mana_base
+from src.deck import Deck
 from unittest.mock import MagicMock
 
 
@@ -21,6 +22,42 @@ def _spell(name, color, cmc=2, tags=None, text=""):
         "oracle_text": text,
         "deck_colors": {"All Decks": {"gihwr": 56.0}},
     }
+
+
+def test_auto_lands_counts_retained_snow_sources_for_both_colors():
+    deck = Deck.from_lists([
+        dict(_spell("Drake", "U"), count=12),
+        dict(_spell("Bear", "G"), count=11),
+        {"name": "Snow-Covered Island", "types": ["Land", "Basic", "Snow"], "count": 4},
+    ])
+    filled = deck.auto_lands()
+    assert {c["name"]: c["count"] for c in filled.main if "Land" in c["types"]} == {
+        "Snow-Covered Island": 4, "Island": 5, "Forest": 8,
+    }
+
+
+def test_four_color_soup_keeps_sources_without_a_printed_cost(monkeypatch):
+    from src.advisor import deck_builder
+
+    pool = [
+        _spell(f"{color}{i}", color, cmc=3)
+        for color, n in zip("WUBG", (7, 6, 6, 4))
+        for i in range(n)
+    ]
+    for card in pool[-4:]:
+        del card["mana_cost"]
+    pool.append(_spell("Spare", "W", cmc=3))
+    metrics = MagicMock()
+    metrics.get_metrics.return_value = (54.0, 3.0)
+    monkeypatch.setattr(deck_builder, "GLOBAL_DECK_CACHE", {})
+    monkeypatch.setattr(deck_builder, "simulate_deck", lambda *args, **kwargs: {})
+    first, second = deck_builder.suggest_deck(pool, metrics, None).values()
+    assert first["build_context"].colors == ("W", "U", "B")
+    for data, lands in [(first, 17), (second, 16)]:
+        deck = Deck.from_lists(data["deck_cards"], build_context=data["build_context"])
+        assert sum(c["count"] for c in deck.main if "Land" in c["types"]) == lands
+        assert any(c["name"] == "Forest" for c in deck.main)
+        assert any(c["name"] == "Forest" for c in deck.auto_lands().main)
 
 
 @pytest.mark.parametrize("demand_kind", ["printed", "color_fallback", "hybrid"])

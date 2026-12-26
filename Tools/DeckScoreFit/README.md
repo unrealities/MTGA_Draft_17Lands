@@ -17,10 +17,12 @@ test which version of the card rating predicts the decks' results; see
 part of that rating into the pair's level and the card's fit; see
 `experiments/2026-11-08-pair-parts/PROTOCOL.md`.
 
-The rating and pair-parts experiments preserve their pre-4.32 baseline:
-`engine` in their output includes sample-size shrinkage, while the live advisor
-no longer does (#259). The `no-shrinkage` variant represents that change.
-Keep the historical definitions when reproducing the committed reports; new
+The rating and pair-parts experiments preserve their pre-4.32 baseline.
+`engine` uses the historical sample-size adjustment and `no-shrinkage`
+represents its removal in #259. In 4.40 the live Advisor weights a pair's rate
+by `n / (n + 1000)` for `n` games in hand (#330). See
+[`pair_win_rate`](../../src/card_utils.py) for the current calculation.
+Keep the historical definitions when reproducing the committed reports. New
 experiments should explicitly identify the advisor version they evaluate.
 Whole-deck prediction results do not directly establish a better pick order.
 

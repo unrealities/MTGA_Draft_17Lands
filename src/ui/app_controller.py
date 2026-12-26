@@ -59,8 +59,6 @@ class AppController:
 
     def execute_deep_sync(self):
         """Phase 2: Population of heavy tabs (Deck Builder, Card Pool)."""
-        self.app.vars["status_text"].set("Ready")
-
         for p in [self.app.panel_taken, self.app.panel_suggest]:
             try:
                 p.refresh()

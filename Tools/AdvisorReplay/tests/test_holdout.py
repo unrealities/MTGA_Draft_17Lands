@@ -3,6 +3,8 @@ import gzip
 import io
 import json
 
+import pytest
+
 import holdout
 
 HEADER = ["draft_id", "build_index", "main_colors", "on_play", "num_mulligans", "won",
@@ -160,3 +162,27 @@ def test_command_line_refuses_drafts_missing_from_the_game_data(tmp_path):
         assert "None of the sampled drafts" in str(e)
     else:
         raise AssertionError("should have stopped")
+
+
+def older(data):
+    """The dataset as older app versions saved it: the count is under "gih"."""
+    for card in data["card_ratings"].values():
+        for stats in card["deck_colors"].values():
+            stats["gih"] = stats.pop("samples")
+    return data
+
+
+def test_an_older_dataset_is_rebuilt_from_the_same_counts():
+    whole = {"All Decks": {"Bolt": [1000, 600, 500, 250]}, "UR": {"Bolt": [600, 390, 400, 200]}}
+    new = holdout.rebuilt(dataset(), whole, whole)["card_ratings"]["1"]["deck_colors"]
+    old = holdout.rebuilt(older(dataset()), whole, whole)["card_ratings"]["1"]["deck_colors"]
+    assert old["All Decks"]["gihwr"] == 60.0
+    assert {k: v.pop("gih") for k, v in old.items()} == {"All Decks": 1000, "UR": 600, "WU": 0}
+    assert old == new
+
+
+def test_a_win_rate_without_a_game_count_is_refused():
+    data = dataset()
+    del data["card_ratings"]["1"]["deck_colors"]["All Decks"]["samples"]
+    with pytest.raises(SystemExit, match="no game count for Bolt"):
+        holdout.rebuilt(data, {}, {})

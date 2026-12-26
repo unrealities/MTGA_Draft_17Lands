@@ -254,6 +254,7 @@ class TestDashboardFrame:
         )
 
         # Mock sashpos to return 500 since headless Tkinter hasn't drawn the window to calculate real geometry
+        dashboard.h_splitter.winfo_ismapped = MagicMock(return_value=True)
         dashboard.h_splitter.sashpos = MagicMock(return_value=500)
 
         # Trigger the event
@@ -275,3 +276,75 @@ class TestDashboardFrame:
         assert siblings.index(dashboard.advisor_panel) < siblings.index(
             dashboard.signal_container
         )
+
+
+class TestDashboardStartup:
+    @pytest.fixture
+    def dashboard(self):
+        config = Configuration()
+        config.settings.dashboard_sash = 800
+        return DashboardFrame(
+            tkinter.Tk(), config, MagicMock(), MagicMock(), MagicMock()
+        )
+
+    def test_sash_is_restored_once_the_splitter_is_wide_enough(self, dashboard):
+        """Set on a 1 px wide splitter, the sash clamps to 0 and hides the pack."""
+        splitter = dashboard.h_splitter
+        with (
+            patch.object(splitter, "winfo_width", return_value=1) as width,
+            patch.object(splitter, "sashpos") as sashpos,
+            patch.object(dashboard, "after_idle", side_effect=lambda f: f()),
+        ):
+            dashboard.restore_sash()
+            sashpos.assert_not_called()
+
+            width.return_value = 600
+            dashboard._on_splitter_resize(MagicMock())
+            assert 50 < sashpos.call_args.args[1] < 600
+
+            width.return_value = 1400
+            dashboard._on_splitter_resize(MagicMock())
+            sashpos.assert_called_with(0, 800)
+
+            # Later resizes leave the sash alone.
+            sashpos.reset_mock()
+            dashboard._on_splitter_resize(MagicMock())
+            sashpos.assert_not_called()
+
+    def test_zero_saved_on_the_waiting_page_does_not_hide_the_pack(self, dashboard):
+        dashboard.configuration.settings.dashboard_sash = 0
+        splitter = dashboard.h_splitter
+        with (
+            patch.object(splitter, "winfo_width", return_value=584) as width,
+            patch.object(splitter, "sashpos") as sashpos,
+        ):
+            dashboard.restore_sash()
+            assert 50 < sashpos.call_args.args[1] < 584
+            assert dashboard._sash_pending
+            width.return_value = 1400
+            dashboard.restore_sash()
+            sashpos.assert_called_with(0, 800)
+            assert not dashboard._sash_pending
+
+    def test_dragging_the_sash_ends_the_restore(self, dashboard):
+        with (
+            patch.object(dashboard.h_splitter, "winfo_ismapped", return_value=True),
+            patch.object(dashboard.h_splitter, "sashpos", return_value=300),
+            patch.object(dashboard, "after_idle") as after_idle,
+        ):
+            assert dashboard._sash_pending
+            dashboard._on_sash_drag_end(MagicMock())
+            dashboard._on_splitter_resize(MagicMock())
+        assert dashboard.configuration.settings.dashboard_sash == 300
+        after_idle.assert_not_called()
+
+    def test_welcome_page_shows_without_datasets(self, dashboard, tmp_path, monkeypatch):
+        monkeypatch.setattr(constants, "SETS_FOLDER", str(tmp_path))
+        dashboard._update_dashboard_state()
+        assert dashboard.no_data_frame.winfo_manager() == "grid"
+        assert not dashboard.waiting_frame.winfo_manager()
+
+        (tmp_path / f"OTJ_PremierDraft_All_{constants.SET_FILE_SUFFIX}").touch()
+        dashboard._update_dashboard_state()
+        assert not dashboard.no_data_frame.winfo_manager()
+        assert dashboard.waiting_frame.winfo_manager() == "grid"

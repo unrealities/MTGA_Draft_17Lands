@@ -61,13 +61,22 @@ class TestAppLayoutManager:
         with patch.object(custom, "after"), patch(
             "src.card_logic.optimize_deck", return_value=(deck, [], {}, "")
         ) as optimize:
-            custom._run_auto_optimize_task()
+            custom._run_auto_optimize_task(custom.deck)
 
         # The imported build pays the hybrid with green even without solid green pips.
         assert optimize.call_args.args[2:4] == ("RG", ["G", "R", "B"])
         assert optimize.call_args.kwargs["build_context"] == context
+        # Auto Lands pays them the same way: Forests, no Islands.
+        assert custom.deck.stats().color_pips["G"] == 12
+        custom.sim_executor = MagicMock()
+        custom._apply_auto_lands()
+        basics = {
+            c["name"]: c["count"] for c in custom.deck.main if "Land" in c["types"]
+        }
+        assert "Island" not in basics
+        assert basics["Forest"] >= basics["Mountain"] > basics["Swamp"] >= 1
         custom._clear_deck()
-        assert custom.build_context is None
+        assert custom.deck.build_context is None
 
     def test_toggle_tabs_visibility(self, mock_app):
         """Verify that clicking 'Hide Tabs' collapses the lower pane correctly."""
@@ -129,6 +138,27 @@ class TestAppLayoutManager:
             layout.splitter.sashpos = MagicMock()
             apply_func()
             layout.splitter.sashpos.assert_called_with(0, 600)
+
+    def test_closing_with_hidden_pack_preserves_the_saved_divider(self, mock_app):
+        layout = AppLayoutManager(mock_app)
+        layout.build()
+        mock_app.configuration.settings.dashboard_sash = 650
+        splitter = layout.dashboard.h_splitter
+        with (
+            patch.object(splitter, "winfo_ismapped", return_value=False) as mapped,
+            patch.object(splitter, "sashpos", return_value=0) as sashpos,
+        ):
+            layout.save_window_state()
+            sashpos.assert_not_called()
+            assert mock_app.configuration.settings.dashboard_sash == 650
+
+            mapped.return_value = True
+            layout.save_window_state()
+            assert mock_app.configuration.settings.dashboard_sash == 650
+
+            sashpos.return_value = 440
+            layout.save_window_state()
+            assert mock_app.configuration.settings.dashboard_sash == 440
 
     def test_session_info_updates_cleanly(self, mock_app):
         """Verify the bottom metadata text updates correctly and handles None."""

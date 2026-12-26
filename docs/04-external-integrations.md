@@ -122,8 +122,9 @@ To ensure the app works seamlessly on Day 1 of a new set release without waiting
   2. Compare with internal constant `APPLICATION_VERSION`.
   3. If `Remote > Local`: Prompt user to open the release URL.
 
-Versions count in hundredths and are compared as decimals: the release after 4.39
-is `V0440`, written `4.4`. The check also picks the file built for the user's
+Versions count in hundredths. The app, installer, package metadata and release
+notes use two decimal places. The updater compares tag `V0440` (4.40) as
+the number 4.4, which is greater than 4.39. The check also picks the file built for the user's
 system from the release, whatever order GitHub lists the files in. The prompt does
 not use that file yet.
 

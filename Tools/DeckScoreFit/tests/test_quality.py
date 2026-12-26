@@ -147,10 +147,11 @@ def test_a_two_color_deck_gets_the_score_the_advisor_gives_it():
     pool += [card(f"U{i}", ["U"], 70.0) for i in range(6)]
     advisor = DraftAdvisor(Metrics(r.mean, r.std), pool)
     assert advisor.main_archetype == "WU"
-    # The advisor now uses the pair's own win rate at every pick, without the
-    # blend or the shrinkage of the historical versions in quality.py.
-    assert advisor._calculate_base_score(filler) == pytest.approx(
-        r.score(r.pair("Filler", "WU")[0]))
+    # The advisor counts the pair's own win rate by n / (n + 1000), its overall
+    # rate for the rest. None of the historical versions in quality.py does.
+    weight = pair[2] / (pair[2] + 1000)
+    rate = 55.0 + weight * (r.pair("Filler", "WU")[0] - 55.0)
+    assert advisor._calculate_base_score(filler) == pytest.approx(r.score(rate), abs=0.02)
     assert r.value("Filler", "WU", "engine") != pytest.approx(
         r.value("Filler", "WU", "no-shrinkage"))
 

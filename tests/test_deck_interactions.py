@@ -23,7 +23,7 @@ class TestDeckInteractions:
     def mock_app_context(self):
         draft_manager = MagicMock()
         draft_manager.retrieve_taken_cards.return_value = [
-            {"name": "Test Card", "count": 2, "types": ["Creature"]}
+            {"name": "Test Card", "count": 1, "types": ["Creature"]}
         ]
         return draft_manager
 
@@ -33,8 +33,8 @@ class TestDeckInteractions:
         panel.refresh()
 
         # Seed the panel so the card is in the sideboard list initially
-        assert len(panel.sb_list) == 1
-        assert len(panel.deck_list) == 0
+        assert len(panel.deck.sideboard) == 1
+        assert len(panel.deck.main) == 0
 
         # Simulate a press
         panel._drag_data = {
@@ -52,8 +52,8 @@ class TestDeckInteractions:
         panel._on_drag_release(MockEvent(), panel.sb_manager.tree, is_sb=True)
 
         # Assert: Card MUST still be in the sideboard
-        assert len(panel.sb_list) == 1
-        assert len(panel.deck_list) == 0
+        assert len(panel.deck.sideboard) == 1
+        assert len(panel.deck.main) == 0
 
     def test_double_click_moves_card(self, root, mock_app_context):
         """Verify that a true double click instantly transfers the card."""
@@ -61,8 +61,8 @@ class TestDeckInteractions:
         panel.refresh()
 
         # Setup
-        assert len(panel.sb_list) == 1
-        assert len(panel.deck_list) == 0
+        assert len(panel.deck.sideboard) == 1
+        assert len(panel.deck.main) == 0
 
         # Mock the tree identifying the row successfully
         tree_mock = MagicMock()
@@ -75,9 +75,9 @@ class TestDeckInteractions:
         panel._on_double_click(MagicMock(), tree_mock, is_sb=True)
 
         # Assert: Card MUST have transferred to the Main Deck
-        assert len(panel.sb_list) == 0
-        assert len(panel.deck_list) == 1
-        assert panel.deck_list[0]["name"] == "Test Card"
+        assert len(panel.deck.sideboard) == 0
+        assert len(panel.deck.main) == 1
+        assert panel.deck.main[0]["name"] == "Test Card"
 
     def test_drag_and_drop_moves_card(self, root, mock_app_context):
         """Verify that a click followed by movement (dx>=5) transfers the card."""
@@ -85,8 +85,8 @@ class TestDeckInteractions:
         panel.refresh()
 
         # Setup
-        assert len(panel.sb_list) == 1
-        assert len(panel.deck_list) == 0
+        assert len(panel.deck.sideboard) == 1
+        assert len(panel.deck.main) == 0
 
         # Simulate press
         panel._drag_data = {
@@ -107,5 +107,5 @@ class TestDeckInteractions:
         panel._on_drag_release(MockEvent(), panel.sb_manager.tree, is_sb=True)
 
         # Assert: Card MUST have transferred to the Main Deck
-        assert len(panel.sb_list) == 0
-        assert len(panel.deck_list) == 1
+        assert len(panel.deck.sideboard) == 0
+        assert len(panel.deck.main) == 1
