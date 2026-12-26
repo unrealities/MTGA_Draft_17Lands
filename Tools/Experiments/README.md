@@ -81,6 +81,31 @@ For `on="drafts"`, sample with `AdvisorReplay/sample.py` in place of `pools.py`.
   runners for each draft variant, because the advisor prices every card's value to
   the deck. Arms that share a draft variant object share its drafts.
 
+## Early in a set
+
+Whole-format ratings say nothing about a set's first days, when most cards have no
+win rate yet. For an experiment on those, build the two ratings with `early.py` in
+place of `ratings.py`:
+
+```sh
+poetry run python early.py --games games.csv.gz --picks draft.csv.gz --dataset dataset.json.gz \
+    --units units.json.gz --day 2 --out early.json.gz late.json.gz
+```
+
+- Give `lab.py` the two files in that order, to `build` and to `grade`. Each file says
+  which one it is, so every unit is built on the games of the set's first `--day` days
+  and graded on the games after day 14. A swapped or mixed pair is refused.
+- The units' own drafts are in neither file.
+- As 17Lands does, a card is rated once it has 500 copies in hand. Average picks
+  come from the same days of the draft dump as the file's games.
+- The dumps of TLA and TMT have no rows for first picks, so average picks read a
+  little late there. That moves the estimated win rates of unrated cards.
+- The public dumps hold about half the games 17Lands itself has. A live first day
+  falls between a dump's days 1 and 2.
+- All units of a set share one draw of early ratings, so more units don't average
+  that noise out. Compare across many sets, with errors from the spread between
+  them; the standard errors in `report` are too small here.
+
 ## What it takes care of
 
 Each of these can turn a result around:
@@ -138,4 +163,5 @@ Use the regression check in both cases below.
 | `compare.py` | Checks, paired statistics, the rule, the report, and `same`. |
 | `pools.py` | Samples real pools from a game dump. Standard library only. |
 | `ratings.py` | Splits a set's ratings into two independent halves. |
+| `early.py` | A set's ratings as they stood after its first days, and later games' ratings to grade with. |
 | `tests/` | `poetry run pytest Tools/Experiments/tests`. |

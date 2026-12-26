@@ -7,7 +7,8 @@
 
 --ratings are the two halves from ratings.py. A unit is built on the half its own
 draft is in and graded on the other, so a deck isn't rated up for the same luck it
-was picked by. Two copies of the app: build each with its own --src and --arms, and
+was picked by. The two files of early.py have an order instead: every unit is built on the
+early one and graded on the late one. Two copies of the app: build each with its own --src and --arms, and
 give both files to one grade.
 """
 
@@ -31,6 +32,7 @@ from ratings import DumpNames, half  # noqa: E402
 
 CAST = ("cast_t2", "cast_t3", "cast_t4", "color_screw_t3")
 HANDS = 10000
+HALVES, EARLY_LATE = "halves", "early, then late"
 
 
 def read(path):
@@ -53,8 +55,24 @@ def digest(path):
 def rating_hashes(paths):
     hashes = [digest(p) for p in paths]
     if hashes[0] == hashes[1]:
-        raise SystemExit("--ratings must be two distinct halves from ratings.py")
+        raise SystemExit("--ratings must be two distinct files, from ratings.py or early.py")
     return hashes
+
+
+def rating_order(paths):
+    """HALVES, or EARLY_LATE for the two files of one early.py run, as they say themselves."""
+    parts = [dict(read(p).get("meta", {}).get("early.py", {})) for p in paths]
+    if not any(parts):
+        return HALVES
+    names = [p.pop("part", None) for p in parts]
+    if names != ["early", "late"] or parts[0] != parts[1]:
+        raise SystemExit("--ratings must be the early and the late file of one early.py run, in that order")
+    return EARLY_LATE
+
+
+def built_on(unit_id, order):
+    """1 or 2: the ratings file a unit's decks are built on. The other one grades them."""
+    return 1 if order == EARLY_LATE else half(unit_id)
 
 
 def judge_hashes(judges):
@@ -167,14 +185,14 @@ def build(args):
     arms = [a for a in e.arms if not args.arms or a.name in args.arms]
     if args.arms and len(arms) != len(args.arms):
         raise SystemExit(f"unknown arm in {args.arms}; the experiment has {[a.name for a in e.arms]}")
-    ratings = rating_hashes(args.ratings)
+    ratings, order = rating_hashes(args.ratings), rating_order(args.ratings)
     units = read(args.units)
     if args.limit:
         units = units[: args.limit]
     apps = {h: App(path) for h, path in zip((1, 2), args.ratings)}
     out, left_out, counts, start = {}, Counter(), Counter(), time.time()
     for u in units:
-        decks = build_unit(apps[half(u["id"])], u, arms, e.on, counts)
+        decks = build_unit(apps[built_on(u["id"], order)], u, arms, e.on, counts)
         if isinstance(decks, str):
             left_out[decks] += 1
         elif u["id"] in out:
@@ -182,7 +200,7 @@ def build(args):
         else:
             out[u["id"]] = decks
     write(args.out, {"set": args.set, "sampled": len(units), "left_out": dict(left_out),
-                     "ratings": ratings, "simulation": dict(counts),
+                     "ratings": ratings, "order": order, "simulation": dict(counts),
                      "unmatched": dict((apps[1].unmatched + apps[2].unmatched).most_common(10)), "units": out})
     print(f"{args.set}: {len(out)} of {len(units)} units, arms {[a.name for a in arms]}, "
           f"{time.time() - start:.0f}s, left out {dict(left_out)}")
@@ -192,9 +210,9 @@ def merged(files):
     """The built files of one sample as one, each with its own arms."""
     first = files[0]
     for f in files[1:]:
-        for key in ("set", "sampled", "ratings"):
-            if f[key] != first[key]:
-                raise SystemExit(f"these builds don't belong together: {key} is {first[key]} and {f[key]}")
+        for key in ("set", "sampled", "ratings", "order"):
+            if f.get(key) != first.get(key):
+                raise SystemExit(f"these builds don't belong together: {key} is {first.get(key)} and {f.get(key)}")
     ids = [i for i in first["units"] if all(i in f["units"] for f in files)]
     units = {}
     for i in ids:
@@ -214,7 +232,10 @@ def grade(args):
 
     built = merged([read(p) for p in args.built])
     if rating_hashes(args.ratings) != built["ratings"]:
-        raise SystemExit("--ratings aren't the two halves the decks were built on, in the same order")
+        raise SystemExit("--ratings aren't the two files the decks were built on, in the same order")
+    order = rating_order(args.ratings)
+    if built.get("order", HALVES) != order:
+        raise SystemExit("these decks were built before lab.py kept early.py's order: build them again")
     apps = {h: features.App(path) for h, path in zip((1, 2), args.ratings)}
     judges = [DeckScore(apps[1].scorer)] + [Judge(j) for j in args.judges]
     hashes = judge_hashes(judges)
@@ -222,11 +243,11 @@ def grade(args):
         from src.advisor.simulator import simulate_deck
     rows, facts, memo = [], [], {}
     for i, decks in built["units"].items():
-        app = apps[3 - half(i)]
+        app = apps[3 - built_on(i, order)]
         same = len({json.dumps(d["cards"], sort_keys=True) for d in decks.values()}) == 1
         for d in decks.values():
             size = sum(d["pool"].values())
-            key = (half(i), size, json.dumps(d["cards"], sort_keys=True))
+            key = (built_on(i, order), size, json.dumps(d["cards"], sort_keys=True))
             if key not in memo:
                 memo[key] = [deck_facts(app, d["cards"], size), None]
             if args.cast and not same and memo[key][1] is None:
@@ -252,13 +273,13 @@ def main(argv=None):
     b.add_argument("--set", required=True)
     b.add_argument("--arms", nargs="*", default=[], help="Only these arms (default: all)")
     b.add_argument("--limit", type=int, default=0, help="Only the first N units")
-    g = sub.add_parser("grade", help="grade every built deck on the other rating half")
+    g = sub.add_parser("grade", help="grade every built deck on the other ratings file")
     g.add_argument("--built", nargs="+", required=True)
     g.add_argument("--judges", nargs="*", default=["C", "C+"], help="Names in judges/, or judge files")
     g.add_argument("--cast", action="store_true", help="Also run the mana simulator where the arms' decks differ")
     for p in (b, g):
         p.add_argument("--src", default=".", help="Folder holding the app's src/")
-        p.add_argument("--ratings", nargs=2, required=True, metavar=("A", "B"), help="From ratings.py")
+        p.add_argument("--ratings", nargs=2, required=True, metavar=("A", "B"), help="From ratings.py, or early.py's early and late files")
         p.add_argument("--out", required=True)
     args = ap.parse_args(argv)
     {"build": build, "grade": grade}[args.cmd](args)
