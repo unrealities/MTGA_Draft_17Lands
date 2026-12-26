@@ -204,3 +204,16 @@ def test_live_github_api_verification(app_update, valid_search_location_latest):
         "Live API schema changed! Could not parse download URL."
     )
     assert isinstance(float(app_update.version), float)
+
+
+def test_certificates_load_with_the_first_request():
+    """The app creates AppUpdate on the Tk thread, where loading them would block."""
+    with patch("src.app_update.ssl.create_default_context") as create_context:
+        update = AppUpdate()
+        create_context.assert_not_called()
+
+        with patch("src.app_update.urllib.request.urlopen") as urlopen:
+            update.retrieve_file_version()
+
+    create_context.assert_called_once()
+    assert urlopen.call_args.kwargs["context"] is create_context.return_value
