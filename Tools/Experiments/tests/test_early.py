@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 import early
+import lab
 
 GAMES = "expansion,draft_id,draft_time,game_time,build_index,main_colors,won,opening_hand_Bear,drawn_Bear,tutored_Bear,deck_Bear"
 PICKS = "expansion,draft_id,draft_time,pack_number,pick_number,pick,pack_card_Bear"
@@ -39,11 +40,12 @@ def write(path, text):
     return str(path)
 
 
-def run(tmp_path, day, data=None):
+def run(tmp_path, day, data=None, unit_ids=("d0",)):
     out = [str(tmp_path / "early"), str(tmp_path / "late")]
     early.main(["--games", write(tmp_path / "g", "".join(games())), "--picks", write(tmp_path / "p", "".join(picks())),
                 "--dataset", write(tmp_path / "d", json.dumps(data or dataset())),
-                "--units", write(tmp_path / "u", json.dumps([{"id": "d0"}])), "--day", str(day), "--out", *out])
+                "--units", write(tmp_path / "u", json.dumps([{"id": i} for i in unit_ids])),
+                "--day", str(day), "--out", *out])
     return [early.read(p)["card_ratings"] for p in out]
 
 
@@ -94,10 +96,31 @@ def test_the_datasets_own_picks_and_estimates_reach_neither_file(tmp_path):
     assert run(tmp_path, 2, other) == run(tmp_path, 2)
 
 
-def test_each_file_says_which_it_is(tmp_path):
-    run(tmp_path, 2)
+def test_pair_records_drafts_and_accepts_shards_of_the_same_sample(tmp_path):
+    run(tmp_path, 2, unit_ids=("d2:0", "d0", "d2:1"))
     a, b = (early.read(str(tmp_path / n))["meta"]["early.py"] for n in ("early", "late"))
-    assert (a.pop("part"), b.pop("part")) == ("early", "late") and a == b == {"day": 2, "start": "2026-01-02"}
+    assert (a.pop("part"), b.pop("part")) == ("early", "late") and a == b
+    run_id = a.pop("run")
+    assert a == {"day": 2, "start": "2026-01-02", "excluded": ["d0", "d2"]}
+    pair = [tmp_path / "early", tmp_path / "late"]
+    assert lab.rating_order(pair, ["d2:3"]) == lab.EARLY_LATE
+    run(tmp_path, 2, unit_ids=("d0", "d2"))
+    assert early.read(pair[0])["meta"]["early.py"]["run"] == run_id
+
+
+@pytest.mark.parametrize("different_sample", (True, False))
+def test_same_dates_do_not_make_two_runs_a_pair(tmp_path, different_sample):
+    run(tmp_path, 2)
+    first = tmp_path / "early_first"
+    (tmp_path / "early").rename(first)
+    if different_sample:
+        run(tmp_path, 2, unit_ids=("d1", "d2"))
+    else:
+        data = dataset()
+        data["card_ratings"]["1"]["name"] = "Another Card"
+        run(tmp_path, 2, data)
+    with pytest.raises(SystemExit, match="one early.py run"):
+        lab.rating_order([first, tmp_path / "late"])
 
 
 def test_quoted_names():

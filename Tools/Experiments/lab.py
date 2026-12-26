@@ -59,14 +59,20 @@ def rating_hashes(paths):
     return hashes
 
 
-def rating_order(paths):
-    """HALVES, or EARLY_LATE for the two files of one early.py run, as they say themselves."""
-    parts = [dict(read(p).get("meta", {}).get("early.py", {})) for p in paths]
-    if not any(parts):
+def rating_order(paths, unit_ids=()):
+    """Check that early.py's pair belongs together and excludes every draft in this shard."""
+    parts = [read(p).get("meta", {}).get("early.py") for p in paths]
+    if parts == [None, None]:
         return HALVES
-    names = [p.pop("part", None) for p in parts]
+    names = [p.pop("part", None) if isinstance(p, dict) else None for p in parts]
     if names != ["early", "late"] or parts[0] != parts[1]:
         raise SystemExit("--ratings must be the early and the late file of one early.py run, in that order")
+    excluded = parts[0].get("excluded")
+    if not parts[0].get("run") or not isinstance(excluded, list):
+        raise SystemExit("these ratings lack run or exclusion data: rerun early.py and rebuild the decks")
+    missing = {i.split(":", 1)[0] for i in unit_ids}.difference(excluded)
+    if missing:
+        raise SystemExit(f"early.py did not exclude draft {min(missing)}: rerun early.py with all units")
     return EARLY_LATE
 
 
@@ -185,10 +191,11 @@ def build(args):
     arms = [a for a in e.arms if not args.arms or a.name in args.arms]
     if args.arms and len(arms) != len(args.arms):
         raise SystemExit(f"unknown arm in {args.arms}; the experiment has {[a.name for a in e.arms]}")
-    ratings, order = rating_hashes(args.ratings), rating_order(args.ratings)
     units = read(args.units)
     if args.limit:
         units = units[: args.limit]
+    ratings = rating_hashes(args.ratings)
+    order = rating_order(args.ratings, (u["id"] for u in units))
     apps = {h: App(path) for h, path in zip((1, 2), args.ratings)}
     out, left_out, counts, start = {}, Counter(), Counter(), time.time()
     for u in units:
@@ -233,7 +240,7 @@ def grade(args):
     built = merged([read(p) for p in args.built])
     if rating_hashes(args.ratings) != built["ratings"]:
         raise SystemExit("--ratings aren't the two files the decks were built on, in the same order")
-    order = rating_order(args.ratings)
+    order = rating_order(args.ratings, built["units"])
     if built.get("order", HALVES) != order:
         raise SystemExit("these decks were built before lab.py kept early.py's order: build them again")
     apps = {h: features.App(path) for h, path in zip((1, 2), args.ratings)}

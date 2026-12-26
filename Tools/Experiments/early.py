@@ -16,6 +16,7 @@ import argparse
 import copy
 import csv
 import gzip
+import hashlib
 import json
 from collections import Counter
 from datetime import date
@@ -134,8 +135,13 @@ def main(argv=None):
         with dump(args.picks) as f:
             picks = average_picks(f, left_out, start, *days)
         made.append(with_picks(holdout.rebuilt(data, rates, rated_by), picks))
-        made[-1].setdefault("meta", {})["early.py"] = {"part": part, "day": args.day, "start": str(start)}
+        made[-1].setdefault("meta", {})["early.py"] = {
+            "part": part, "day": args.day, "start": str(start), "excluded": sorted(left_out),
+        }
+    # Bind the two outputs, including their exclusions, without rereading the large dumps.
+    run = hashlib.sha256(json.dumps(made, sort_keys=True).encode()).hexdigest()
     for path, d in zip(args.out, made):
+        d["meta"]["early.py"]["run"] = run
         with gzip.open(path, "wt", encoding="utf-8") as f:
             json.dump(d, f)
         rated = {c["name"] for c in d["card_ratings"].values()

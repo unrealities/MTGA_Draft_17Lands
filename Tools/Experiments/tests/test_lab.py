@@ -81,7 +81,9 @@ def early_and_late(path, names, day=1):
             if card["name"] in names:
                 for stats in card["deck_colors"].values():
                     stats["gihwr"] = rates[names.index(card["name"])]
-        data["meta"] = {**data.get("meta", {}), "early.py": {"part": part, "day": day, "start": "2026-01-02"}}
+        data["meta"] = {**data.get("meta", {}), "early.py": {
+            "part": part, "day": day, "start": "2026-01-02", "run": "example", "excluded": ["d0", "d5", "d7"],
+        }}
         lab.write(path(f"{part}{day}.gz"), data)
     return [path(f"early{day}.gz"), path(f"late{day}.gz")]
 
@@ -95,16 +97,18 @@ def test_early_ratings_build_and_late_ones_grade_whatever_the_draft(tmp_path, ap
     (tmp_path / "e.py").write_text(EXPERIMENT)
     ids = ("d0", "d5")
     assert {lab.half(i) for i in ids} == {1, 2}  # on halves, each would be built on another file
-    lab.write(path("units.gz"), [{"id": i, "pool": {n: 1 for n in two + rest}} for i in ids])
+    lab.write(path("units.gz"), [{"id": i, "pool": {n: 1 for n in two + rest}} for i in (*ids, "outside:1")])
 
-    def build(files, out):
+    def build(files, out, *options):
         lab.main(["build", "--src", ROOT, "--experiment", path("e.py"), "--units", path("units.gz"), "--set", "MKM",
-                  "--arms", "shipped", "--ratings", *files, "--out", path(out)])
+                  "--arms", "shipped", "--ratings", *files, "--out", path(out), *options])
 
     def grade(files, built="b.gz"):
         lab.main(["grade", "--src", ROOT, "--built", path(built), "--ratings", *files, "--out", path("g.gz")])
 
-    build(ratings, "b.gz")
+    with pytest.raises(SystemExit, match="did not exclude draft outside"):
+        build(ratings, "x.gz")
+    build(ratings, "b.gz", "--limit", "2")
     built = lab.read(path("b.gz"))
     assert built["order"] == lab.EARLY_LATE
     decks = [built["units"][i]["shipped"] for i in ids]
@@ -123,10 +127,21 @@ def test_early_ratings_build_and_late_ones_grade_whatever_the_draft(tmp_path, ap
     for files in (ratings[::-1], [ratings[0], other[1]], [ratings[0], path("plain.gz")]):
         with pytest.raises(SystemExit, match="one early.py run"):
             build(files, "x.gz")
+    lab.write(path("outside.gz"), {**built, "units": {"outside:1": built["units"]["d0"]}})
+    with pytest.raises(SystemExit, match="did not exclude draft outside"):
+        grade(ratings, "outside.gz")
     del built["order"]
     lab.write(path("old.gz"), built)
     with pytest.raises(SystemExit, match="build them again"):
         grade(ratings, "old.gz")
+
+
+def test_early_ratings_from_before_exclusions_were_recorded_need_rebuilding(tmp_path):
+    paths = [tmp_path / "early.gz", tmp_path / "late.gz"]
+    for path, part in zip(paths, ("early", "late")):
+        lab.write(path, {"meta": {"early.py": {"part": part, "day": 1, "start": "2026-01-02"}}})
+    with pytest.raises(SystemExit, match="rerun early.py"):
+        lab.rating_order(paths)
 
 
 def test_the_shipped_draft_is_the_replay_harness_own(app, names):

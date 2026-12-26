@@ -95,7 +95,13 @@ poetry run python early.py --games games.csv.gz --picks draft.csv.gz --dataset d
 - Give `lab.py` the two files in that order, to `build` and to `grade`. Each file says
   which one it is, so every unit is built on the games of the set's first `--day` days
   and graded on the games after day 14. A swapped or mixed pair is refused.
-- The units' own drafts are in neither file.
+- Give `early.py --units` the full sample before splitting it into shards. Both files
+  record the excluded draft IDs and a shared hash of the pair. `lab.py` accepts a
+  subset of those drafts, including a shard or a `--limit` run. It rejects any draft
+  missing from the exclusions and files from different runs, even for the same day.
+- If your early and late files only record the dates and part, rerun `early.py` with
+  the full sample, then rebuild and grade the decks. Ordinary halves from
+  `ratings.py` still work as before.
 - As 17Lands does, a card is rated once it has 500 copies in hand. Average picks
   come from the same days of the draft dump as the file's games.
 - The dumps of TLA and TMT have no rows for first picks, so average picks read a
