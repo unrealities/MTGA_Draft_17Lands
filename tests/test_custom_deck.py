@@ -4,67 +4,21 @@ from tkinter import ttk
 from unittest.mock import MagicMock, patch
 from src.ui.windows.custom_deck import CustomDeckPanel
 from src.configuration import Configuration
+from src.deck import Deck
 from src.ui.styles import Theme
 
 
-@pytest.mark.parametrize("nonbasic_count, expected_basics", [(0, 17), (3, 14), (20, 0)])
-def test_auto_lands_counts_stacked_copies(nonbasic_count, expected_basics):
-    from types import SimpleNamespace
-
-    spells = [
-        {"name": f"Spell {i}", "count": 2 if i < 3 else 1,
-         "types": ["Creature"], "colors": ["G"], "mana_cost": "{1}{G}", "cmc": 2}
-        for i in range(20)
+def sim_labels(panel):
+    return [
+        w.cget("text")
+        for w in panel.sim_frame.winfo_children()
+        if isinstance(w, ttk.Label)
     ]
-    lands = ([{"name": "Nonbasic", "types": ["Land"], "count": nonbasic_count}]
-             if nonbasic_count else [])
-    panel = SimpleNamespace(
-        deck_list=spells + lands,
-        sb_list=[],
-        after=lambda delay, callback: callback(),
-        _show_sim_loading=MagicMock(), _show_sim_error=MagicMock(),
-        _update_tables=MagicMock(), _render_deck_stats=MagicMock(),
-        _update_basics_toolbar=MagicMock(), _run_monte_carlo_task=MagicMock(),
-    )
-
-    def make_basics(*args, forced_count):
-        return [{"name": "Forest", "types": ["Land", "Basic"], "count": 1}
-                for _ in range(forced_count)]
-
-    with patch("src.ui.windows.custom_deck.calculate_dynamic_mana_base", side_effect=make_basics) as optimize:
-        CustomDeckPanel._run_auto_lands_task(panel)
-
-    panel._show_sim_error.assert_not_called()
-    assert optimize.call_args.kwargs["forced_count"] == expected_basics
-    assert sum(c.get("count", 1) for c in panel.deck_list) == 40
-    assert sum(c["count"] for c in panel.sb_list) == max(0, nonbasic_count - 17)
 
 
-def test_auto_lands_moves_trimmed_nonbasics_to_sideboard():
-    from types import SimpleNamespace
-
-    spells = [{"name": f"Spell {i}", "count": 1, "types": ["Creature"],
-               "colors": ["G"], "mana_cost": "{1}{G}", "cmc": 2} for i in range(38)]
-
-    def land(name, wr, count):
-        return {"name": name, "types": ["Land"], "count": count,
-                "deck_colors": {"All Decks": {"gihwr": wr}}}
-
-    panel = SimpleNamespace(
-        deck_list=spells + [land("Dual A", 58.0, 2), land("Dual B", 50.0, 2)],
-        sb_list=[land("Dual B", 50.0, 1)],
-        after=lambda delay, callback: callback(),
-        _show_sim_loading=MagicMock(), _show_sim_error=MagicMock(),
-        _update_tables=MagicMock(), _render_deck_stats=MagicMock(),
-        _update_basics_toolbar=MagicMock(), _run_monte_carlo_task=MagicMock(),
-    )
-
-    with patch("src.ui.windows.custom_deck.calculate_dynamic_mana_base", return_value=[]):
-        CustomDeckPanel._run_auto_lands_task(panel)
-
-    lands = [(c["name"], c["count"]) for c in panel.deck_list if "Land" in c["types"]]
-    assert lands == [("Dual A", 2)]
-    assert [(c["name"], c["count"]) for c in panel.sb_list] == [("Dual B", 3)]
+def bears(count):
+    return {"name": "Bear", "count": count, "types": ["Creature"], "colors": ["G"],
+            "mana_cost": "{1}{G}", "cmc": 2}
 
 
 class TestCustomDeckPanel:
@@ -83,8 +37,7 @@ class TestCustomDeckPanel:
         # Override executor to run inline
         panel.sim_executor.submit = lambda fn, *args, **kwargs: fn(*args, **kwargs)
 
-        panel.deck_list = []
-        panel._run_monte_carlo_task(panel.deck_list)
+        panel._run_monte_carlo_task(panel.deck)
         root.update()
 
         # Should display warning instead of crashing
@@ -105,21 +58,18 @@ class TestCustomDeckPanel:
         """The optimizer looks up deck_colors[archetype_key]; the key must be
         WUBRG-ordered like the dataset, not alphabetical (issue #203)."""
         panel = MagicMock()
-        panel.build_context = None
-        panel.deck_list = [
-            {"name": color, "count": count, "types": ["Creature"], "mana_cost": "{" + color + "}"}
-            for color, count in zip(colors, [12, 10, 1])
-        ]
-        panel.deck_list.append({
-            "name": "Land", "types": ["Land"],
-            "count": 40 - sum(c["count"] for c in panel.deck_list),
-        })
-        panel.sb_list = []
+        deck = Deck.from_lists(
+            [
+                {"name": color, "count": count, "types": ["Creature"], "mana_cost": "{" + color + "}"}
+                for color, count in zip(colors, [12, 10, 1])
+            ]
+            + [{"name": "Land", "types": ["Land"], "count": 18 if len(colors) == 2 else 17}]
+        )
 
         with patch(
-            "src.card_logic.optimize_deck", return_value=(panel.deck_list, [], {}, "")
+            "src.card_logic.optimize_deck", return_value=([], [], {}, "")
         ) as mock_opt:
-            CustomDeckPanel._run_auto_optimize_task(panel)
+            CustomDeckPanel._run_auto_optimize_task(panel, deck)
 
         assert mock_opt.call_args[0][2] == expected_key
         assert set(mock_opt.call_args[0][3]) == set(colors)
@@ -133,9 +83,9 @@ class TestCustomDeckPanel:
         panel.sim_executor.submit = lambda fn, *args, **kwargs: fn(*args, **kwargs)
 
         # Deck with only basic lands
-        panel.deck_list = [{"name": "Plains", "types": ["Land", "Basic"]}]
+        panel.deck = Deck().move_to_main("Plains")
 
-        panel._run_auto_lands_task()
+        panel._apply_auto_lands()
         root.update()
 
         labels = [
@@ -145,52 +95,101 @@ class TestCustomDeckPanel:
         ]
         assert any("Add spells to the deck first" in text for text in labels)
 
+    def test_auto_lands_applies_at_once_and_simulates_in_the_background(self, root):
+        panel = CustomDeckPanel(root, MagicMock(), Configuration(), MagicMock())
+        panel.sim_executor = MagicMock()
+        panel.deck = Deck.from_lists([bears(23)])
+
+        panel._apply_auto_lands()
+
+        assert {c["name"]: c["count"] for c in panel.deck.main} == {"Bear": 23, "Forest": 17}
+        panel.sim_executor.submit.assert_called_once_with(
+            panel._run_monte_carlo_task, panel.deck
+        )
+
+    def test_simulation_of_an_edited_deck_is_discarded(self, root):
+        panel = CustomDeckPanel(root, MagicMock(), Configuration(), MagicMock())
+        simulated = panel.deck = Deck.from_lists([bears(40)])
+
+        def edit_while_running(cards, iterations):
+            panel._add_specific_basic("Forest")
+            return {}
+
+        with patch("src.card_logic.simulate_deck", side_effect=edit_while_running):
+            panel._run_monte_carlo_task(simulated)
+            root.update()
+
+        assert sim_labels(panel) == ["The deck changed. Run it again."]
+
+    def test_optimizing_an_edited_deck_keeps_the_edit(self, root):
+        panel = CustomDeckPanel(root, MagicMock(), Configuration(), MagicMock())
+        base = panel.deck = Deck.from_lists([bears(23)]).auto_lands()
+
+        def edit_while_running(*args, **kwargs):
+            panel._add_specific_basic("Forest")
+            return list(base.main), [], {}, "Optimized"
+
+        with patch("src.card_logic.optimize_deck", side_effect=edit_while_running):
+            panel._run_auto_optimize_task(base)
+            root.update()
+
+        assert panel.deck.size == 41
+        assert sim_labels(panel) == ["The deck changed. Run it again."]
+
+    def test_optimizing_keeps_the_imported_scoring_inputs(self, root):
+        from src.advisor.deck_builder import BuildContext
+
+        context = BuildContext(("G",), (), 42)
+        panel = CustomDeckPanel(root, MagicMock(), Configuration(), MagicMock())
+        panel.deck = Deck.from_lists([bears(40)], [], context)
+        swapped = [bears(39), {"name": "Elf", "count": 1, "types": ["Creature"]}]
+
+        with patch("src.card_logic.optimize_deck", return_value=(swapped, [bears(1)], {}, "ok")):
+            panel._run_auto_optimize_task(panel.deck)
+            root.update()
+
+        assert {c["name"]: c["count"] for c in panel.deck.main} == {"Bear": 39, "Elf": 1}
+        assert panel.deck.build_context == context
+
     def test_add_and_remove_specific_basic_lands(self, root):
         """Verify the Basic Land toolbar accurately injects and removes lands from the main deck array."""
         app_context = MagicMock()
         panel = CustomDeckPanel(root, MagicMock(), Configuration(), app_context)
 
-        assert len(panel.deck_list) == 0
+        def counts():
+            return {c["name"]: c["count"] for c in panel.deck.main}
 
-        # Add 2 Mountains
         panel._add_specific_basic("Mountain")
         panel._add_specific_basic("Mountain")
-
-        # Add 1 Forest
         panel._add_specific_basic("Forest")
+        assert counts() == {"Mountain": 2, "Forest": 1}
+        assert panel.basic_buttons["Mountain"].cget("text") == "R: 2"
 
-        assert len(panel.deck_list) == 2  # Two unique entries
-
-        mountain_entry = next(c for c in panel.deck_list if c["name"] == "Mountain")
-        assert mountain_entry["count"] == 2
-        assert mountain_entry["colors"] == ["R"]
-
-        # Remove 1 Mountain
         panel._remove_specific_basic("Mountain")
-        assert mountain_entry["count"] == 1
-
-        # Remove the Forest
         panel._remove_specific_basic("Forest")
-        assert not any(c["name"] == "Forest" for c in panel.deck_list)
+        assert counts() == {"Mountain": 1}
+        assert panel.deck.sideboard == ()
 
     def test_clear_deck_moves_to_sideboard(self, root):
         """Verify clicking 'Clear' moves all spells to the sideboard but completely erases basic lands."""
         panel = CustomDeckPanel(root, MagicMock(), Configuration(), MagicMock())
 
-        panel.deck_list = [
-            {"name": "Lightning Bolt", "count": 2, "types": ["Instant"]},
-            {"name": "Mountain", "count": 10, "types": ["Basic", "Land"]},
-        ]
-        panel.sb_list = [{"name": "Shock", "count": 1, "types": ["Instant"]}]
+        panel.deck = Deck.from_lists(
+            [
+                {"name": "Lightning Bolt", "count": 2, "types": ["Instant"]},
+                {"name": "Mountain", "count": 10, "types": ["Basic", "Land"]},
+            ],
+            [{"name": "Shock", "count": 1, "types": ["Instant"]}],
+        )
 
         panel._clear_deck()
 
         # Deck should be completely empty
-        assert len(panel.deck_list) == 0
+        assert len(panel.deck.main) == 0
 
         # Sideboard should now contain the Bolts, but NOT the Mountains
-        assert len(panel.sb_list) == 2
-        names = [c["name"] for c in panel.sb_list]
+        assert len(panel.deck.sideboard) == 2
+        names = [c["name"] for c in panel.deck.sideboard]
         assert "Lightning Bolt" in names
         assert "Shock" in names
         assert "Mountain" not in names
@@ -205,11 +204,11 @@ class TestCustomDeckPanel:
         panel = CustomDeckPanel(root, mock_draft, Configuration(), MagicMock())
         panel.refresh()
 
-        assert len(panel.sb_list) == 1
+        assert len(panel.deck.sideboard) == 1
         assert panel.known_pool_size == 1
 
         # User moves the card to their main deck manually
-        panel.deck_list.append(panel.sb_list.pop())
+        panel._move_to_main("Card A")
 
         # Draft progresses: User picks a new card (Card B) and another copy of Card A
         mock_draft.retrieve_taken_cards.return_value = [
@@ -224,12 +223,12 @@ class TestCustomDeckPanel:
         assert panel.known_pool_size == 3
 
         # Main deck should still have the 1st copy of Card A untouched
-        assert len(panel.deck_list) == 1
-        assert panel.deck_list[0]["count"] == 1
+        assert len(panel.deck.main) == 1
+        assert panel.deck.main[0]["count"] == 1
 
         # Sideboard should now contain the NEW copy of Card A, and Card B
-        assert len(panel.sb_list) == 2
-        sb_counts = {c["name"]: c["count"] for c in panel.sb_list}
+        assert len(panel.deck.sideboard) == 2
+        sb_counts = {c["name"]: c["count"] for c in panel.deck.sideboard}
         assert sb_counts["Card A"] == 1
         assert sb_counts["Card B"] == 1
 
@@ -238,16 +237,16 @@ class TestCustomDeckPanel:
         panel = CustomDeckPanel(root, MagicMock(), Configuration(), MagicMock())
 
         # Pre-existing state
-        panel.deck_list = [{"name": "Old Card"}]
+        panel.deck = Deck.from_lists([{"name": "Old Card"}])
 
         new_deck = [{"name": "New Main Card", "count": 1}]
         new_sb = [{"name": "New SB Card", "count": 1}]
 
         panel.import_deck(new_deck, new_sb)
 
-        assert len(panel.deck_list) == 1
-        assert panel.deck_list[0]["name"] == "New Main Card"
-        assert len(panel.sb_list) == 1
+        assert len(panel.deck.main) == 1
+        assert panel.deck.main[0]["name"] == "New Main Card"
+        assert len(panel.deck.sideboard) == 1
 
     def test_manual_spell_changes_and_new_drafts_reset_imported_scoring(self, root):
         from src.advisor.deck_builder import BuildContext
@@ -258,20 +257,20 @@ class TestCustomDeckPanel:
         deck = [{"name": "Bear", "count": 1, "types": ["Creature"]}]
         panel.import_deck(deck, [], context)
         panel._add_specific_basic("Forest")
-        assert panel.build_context == context
-        panel._move_card(panel.deck_list, panel.sb_list, "Bear")
-        assert panel.build_context is None
+        assert panel.deck.build_context == context
+        panel._move_to_sideboard("Bear")
+        assert panel.deck.build_context is None
 
         panel.import_deck(deck, [], context)
         draft.retrieve_taken_cards.return_value = []
         panel.refresh()
-        assert panel.build_context is None
+        assert panel.deck.build_context is None
 
     def test_render_deck_stats_logic(self, root):
         """Verify the UI analytics function correctly parses Pip requirements and Card Types."""
         panel = CustomDeckPanel(root, MagicMock(), Configuration(), MagicMock())
 
-        panel.deck_list = [
+        panel.deck = Deck.from_lists([
             {
                 "name": "Double Red",
                 "mana_cost": "{R}{R}",
@@ -293,7 +292,7 @@ class TestCustomDeckPanel:
                 "types": ["Basic", "Land"],
                 "cmc": 0,
             },
-        ]
+        ])
 
         # Force the UI to build the stats frame
         panel._render_deck_stats()

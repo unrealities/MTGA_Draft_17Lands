@@ -103,28 +103,29 @@ def filter_options(deck, option_selection, metrics, configuration):
 
 
 def get_deck_metrics(deck):
-    """Calculates distribution and average CMC."""
+    """Calculates distribution and average CMC over every copy in the deck."""
     metrics = DeckMetrics()
     cmc_total = 0
     try:
-        metrics.total_cards = len(deck)
         for card in deck:
+            count = card.get(constants.DATA_FIELD_COUNT, 1)
             c_types = card.get(constants.DATA_FIELD_TYPES, [])
             c_cmc = get_functional_cmc(card)
+            metrics.total_cards += count
 
             if constants.CARD_TYPE_LAND not in c_types:
-                cmc_total += c_cmc
-                metrics.total_non_land_cards += 1
+                cmc_total += c_cmc * count
+                metrics.total_non_land_cards += count
 
                 idx = min(c_cmc, 7)
-                metrics.distribution_all[idx] += 1
+                metrics.distribution_all[idx] += count
 
                 if constants.CARD_TYPE_CREATURE in c_types:
-                    metrics.creature_count += 1
-                    metrics.distribution_creatures[idx] += 1
+                    metrics.creature_count += count
+                    metrics.distribution_creatures[idx] += count
                 else:
-                    metrics.noncreature_count += 1
-                    metrics.distribution_noncreatures[idx] += 1
+                    metrics.noncreature_count += count
+                    metrics.distribution_noncreatures[idx] += count
 
         metrics.cmc_average = (
             cmc_total / metrics.total_non_land_cards

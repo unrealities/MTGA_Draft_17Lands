@@ -20,10 +20,26 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageTk
 
 from src import constants
-from src.card_logic import copy_deck, get_strict_colors, is_castable, get_functional_cmc
+from src.card_logic import copy_deck, get_strict_colors, is_castable
+from src.deck import Deck
 from src.ui.styles import Theme
 from src.ui.components import DynamicTreeviewManager, CardToolTip, AutoScrollbar
 from src.utils import bind_scroll, normalize_color_string
+
+
+def _sorted_sides(suggestion):
+    """A suggestion's main deck and sideboard, by mana value and name."""
+    deck = Deck.from_lists(
+        suggestion.get("deck_cards", []), suggestion.get("sideboard_cards", [])
+    )
+
+    def card_sort_key(card):
+        return (
+            card.get(constants.DATA_FIELD_CMC, 0),
+            card.get(constants.DATA_FIELD_NAME, ""),
+        )
+
+    return sorted(deck.main, key=card_sort_key), sorted(deck.sideboard, key=card_sort_key)
 
 
 class SuggestDeckPanel(ttk.Frame):
@@ -1101,44 +1117,19 @@ class SuggestDeckPanel(ttk.Frame):
         if not self.current_deck_list:
             return
 
-        total_cards = sum(c.get("count", 1) for c in self.current_deck_list)
-        creatures = sum(
-            c.get("count", 1)
-            for c in self.current_deck_list
-            if "Creature" in c.get("types", [])
-        )
-        lands = sum(
-            c.get("count", 1)
-            for c in self.current_deck_list
-            if "Land" in c.get("types", [])
-        )
-        spells = total_cards - creatures - lands
-
-        pips = {"W": 0, "U": 0, "B": 0, "R": 0, "G": 0}
-        curve = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0}
-        tags = {}
-        cmc_sum = 0
-        non_lands = 0
-
-        for c in self.current_deck_list:
-            count = c.get("count", 1)
-            if "Land" not in c.get("types", []):
-                non_lands += count
-                cmc = get_functional_cmc(c)
-                cmc_sum += cmc * count
-                idx = min(cmc, 6)
-                if idx == 0:
-                    idx = 1
-                curve[idx] += count
-
-                cost = c.get("mana_cost", "")
-                for symbol in "WUBRG":
-                    pips[symbol] += cost.count(symbol) * count
-
-                for t in c.get("tags", []):
-                    tags[t] = tags.get(t, 0) + count
-
-        avg_cmc = cmc_sum / non_lands if non_lands else 0
+        stats = Deck.from_lists(
+            self.current_deck_list, build_context=self.current_build_context
+        ).stats()
+        metrics, pips, tags = stats.metrics, stats.color_pips, stats.tags
+        creatures = metrics.creature_count
+        spells = metrics.noncreature_count
+        lands = metrics.total_cards - metrics.total_non_land_cards
+        by_cmc = metrics.distribution_all
+        curve = {
+            1: by_cmc[0] + by_cmc[1],
+            **{cmc: by_cmc[cmc] for cmc in range(2, 6)},
+            6: by_cmc[6] + by_cmc[7],
+        }
 
         comp_frame = ttk.Frame(stats_frame)
         comp_frame.pack(fill="x", pady=Theme.scaled_val(5))
@@ -1150,7 +1141,7 @@ class SuggestDeckPanel(ttk.Frame):
         ).pack(anchor="w")
         ttk.Label(
             comp_frame,
-            text=f"Total Cards: {total_cards}  |  Creatures: {creatures}  |  Non-Creatures: {spells}  |  Lands: {lands}",
+            text=f"Total Cards: {metrics.total_cards}  |  Creatures: {creatures}  |  Non-Creatures: {spells}  |  Lands: {lands}",
         ).pack(anchor="w", pady=Theme.scaled_val(2))
 
         ttk.Separator(stats_frame, orient="horizontal").pack(
@@ -1218,7 +1209,7 @@ class SuggestDeckPanel(ttk.Frame):
         curve_frame.pack(fill="x", pady=Theme.scaled_val(5))
         ttk.Label(
             curve_frame,
-            text=f"MANA CURVE (Avg CMC: {avg_cmc:.2f})",
+            text=f"MANA CURVE (Avg CMC: {metrics.cmc_average:.2f})",
             font=Theme.scaled_font(10, "bold"),
             bootstyle="primary",
         ).pack(anchor="w")
@@ -1246,18 +1237,8 @@ class SuggestDeckPanel(ttk.Frame):
         if not self.current_archetype_key:
             self.current_archetype_key = "All Decks"
 
-        self.current_deck_list = data.get("deck_cards", [])
-        self.current_sb_list = data.get("sideboard_cards", [])
         self.current_build_context = data.get("build_context")
-
-        def card_sort_key(x):
-            return (
-                x.get(constants.DATA_FIELD_CMC, 0),
-                x.get(constants.DATA_FIELD_NAME, ""),
-            )
-
-        self.current_deck_list.sort(key=card_sort_key)
-        self.current_sb_list.sort(key=card_sort_key)
+        self.current_deck_list, self.current_sb_list = _sorted_sides(data)
 
         breakdown = data.get("breakdown", "")
         if hasattr(self, "lbl_deck_notes") and self.lbl_deck_notes.winfo_exists():
@@ -1282,9 +1263,7 @@ class SuggestDeckPanel(ttk.Frame):
         selection = self.var_archetype.get()
         if selection in self.suggestions:
             deck_data = self.suggestions[selection]
-            export_text = copy_deck(
-                deck_data.get("deck_cards", []), deck_data.get("sideboard_cards", [])
-            )
+            export_text = copy_deck(*_sorted_sides(deck_data))
             self.clipboard_clear()
             self.clipboard_append(export_text)
 
