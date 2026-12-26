@@ -1156,3 +1156,15 @@ def test_refresh_restores_rolling_cube_dates_in_an_older_cache(urlopen, tmp_path
     assert refreshed.data["Cube"].start_date == expected.isoformat()
     cached, _ = LimitedSets(path).read_sets_file()
     assert cached.data["Cube"].start_date == REPLACE_PHRASE_DATE_SHIFT
+
+
+def test_cached_set_list_does_not_load_certificates(tmp_path):
+    """Loading the certificates is slow and only network requests need them."""
+    sets_file = str(tmp_path / "sets.json")
+    LimitedSets(sets_file).write_sets_file(SetDictionary(data=CHECKED_SETS_COMBINED))
+
+    with patch("src.limited_sets.ssl.create_default_context") as create_context:
+        result = LimitedSets(sets_file).retrieve_limited_sets()
+
+    assert result.data
+    create_context.assert_not_called()

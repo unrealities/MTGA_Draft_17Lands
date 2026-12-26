@@ -422,7 +422,6 @@ class CardResult:
 # Re-exported so existing callers can keep importing the advisor API from
 # src.card_logic. The advisor modules never import src.card_logic at module
 # level (shared helpers live in src.card_utils), so there is no import cycle.
-from src.advisor.simulator import simulate_deck
 from src.advisor.mana_base import (
     calculate_dynamic_mana_base,
     create_basic_lands,
@@ -444,6 +443,7 @@ from src.advisor.deck_builder import (
     clear_deck_cache,
     get_sideboard,
     optimize_deck,
+    simulate_deck,
     suggest_deck,
     build_variant_consistency,
     build_variant_greedy,

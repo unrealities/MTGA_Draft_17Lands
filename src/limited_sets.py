@@ -10,6 +10,7 @@ import ssl
 import time
 import os
 import urllib.request
+from functools import cached_property
 import certifi
 from typing import Dict, List, Tuple
 from pydantic import BaseModel, Field
@@ -122,7 +123,11 @@ class LimitedSets:
         self.limited_sets = SetDictionary()
         self.sets_scryfall = SetDictionary()
         self.sets_17lands = SetDictionary()
-        self.context = ssl.create_default_context(cafile=certifi.where())
+
+    @cached_property
+    def context(self) -> ssl.SSLContext:
+        """Loading the certificates is slow, so wait until a request needs them."""
+        return ssl.create_default_context(cafile=certifi.where())
 
     def retrieve_limited_sets(self) -> SetDictionary:
         self.limited_sets, _ = self.read_sets_file()
