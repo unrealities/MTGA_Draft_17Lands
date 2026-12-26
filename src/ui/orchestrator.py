@@ -180,18 +180,24 @@ class DraftOrchestrator(threading.Thread):
 
     def step_process(self):
         if not self.loading:
-            try:
-                # Check our flag safely on the background thread
-                force = self._force_full_scan_event.is_set()
-                if force:
-                    self._force_full_scan_event.clear()
+            # Check our flag safely on the background thread
+            force = self._force_full_scan_event.is_set()
+            if force:
+                self._force_full_scan_event.clear()
 
+            # The loading overlay of a requested scan stays up until a refresh,
+            # so send one even if the scan finds nothing or fails.
+            refresh = force
+            try:
                 log_changed = self.check_for_updates(force=force)
                 if log_changed or self._force_math_event.is_set():
                     self._force_math_event.clear()
-                    self.update_queue.put("REFRESH")
+                    refresh = True
             except Exception as e:
                 logger.error(f"Logic Step Error: {e}")
+
+            if refresh:
+                self.update_queue.put("REFRESH")
 
     def check_for_updates(self, force=False):
         """
