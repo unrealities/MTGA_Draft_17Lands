@@ -222,10 +222,7 @@ class AppLayoutManager:
         try:
             if self.tabs_visible:
                 self.config.settings.paned_window_sash = self.splitter.sashpos(0)
-            if hasattr(self, "dashboard") and hasattr(self.dashboard, "h_splitter"):
-                if self.dashboard.sidebar_visible:
-                    self.config.settings.dashboard_sash = (
-                        self.dashboard.h_splitter.sashpos(0)
-                    )
+            if self.dashboard is not None:
+                self.dashboard.save_sash()
         except Exception:
             pass

@@ -254,6 +254,7 @@ class TestDashboardFrame:
         )
 
         # Mock sashpos to return 500 since headless Tkinter hasn't drawn the window to calculate real geometry
+        dashboard.h_splitter.winfo_ismapped = MagicMock(return_value=True)
         dashboard.h_splitter.sashpos = MagicMock(return_value=500)
 
         # Trigger the event
@@ -310,8 +311,24 @@ class TestDashboardStartup:
             dashboard._on_splitter_resize(MagicMock())
             sashpos.assert_not_called()
 
+    def test_zero_saved_on_the_waiting_page_does_not_hide_the_pack(self, dashboard):
+        dashboard.configuration.settings.dashboard_sash = 0
+        splitter = dashboard.h_splitter
+        with (
+            patch.object(splitter, "winfo_width", return_value=584) as width,
+            patch.object(splitter, "sashpos") as sashpos,
+        ):
+            dashboard.restore_sash()
+            assert 50 < sashpos.call_args.args[1] < 584
+            assert dashboard._sash_pending
+            width.return_value = 1400
+            dashboard.restore_sash()
+            sashpos.assert_called_with(0, 800)
+            assert not dashboard._sash_pending
+
     def test_dragging_the_sash_ends_the_restore(self, dashboard):
         with (
+            patch.object(dashboard.h_splitter, "winfo_ismapped", return_value=True),
             patch.object(dashboard.h_splitter, "sashpos", return_value=300),
             patch.object(dashboard, "after_idle") as after_idle,
         ):

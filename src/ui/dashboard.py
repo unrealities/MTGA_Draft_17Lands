@@ -830,6 +830,9 @@ class DashboardFrame(ttk.Frame):
         if not self.sidebar_visible:
             return
         saved = self.configuration.settings.dashboard_sash
+        # Older versions saved 0 when closing from the welcome or waiting page.
+        if saved <= Theme.scaled_val(50):
+            saved = Theme.scaled_val(800)
         limit = self.h_splitter.winfo_width() - Theme.scaled_val(280)
         self._sash_pending = limit < saved
         sash = min(saved, limit)
@@ -840,43 +843,28 @@ class DashboardFrame(ttk.Frame):
         if self._sash_pending:
             self.after_idle(self.restore_sash)
 
+    def save_sash(self):
+        """Keep the last usable divider position while the pack table is hidden."""
+        if self.sidebar_visible and self.h_splitter.winfo_ismapped():
+            position = self.h_splitter.sashpos(0)
+            if position > Theme.scaled_val(50):
+                self.configuration.settings.dashboard_sash = position
+
     def _on_sash_drag_end(self, event):
         self._sash_pending = False
-        try:
-            self.configuration.settings.dashboard_sash = self.h_splitter.sashpos(0)
-        except Exception:
-            pass
+        self.save_sash()
 
     def _toggle_sidebar(self):
+        if self.sidebar_visible:
+            self.save_sash()
         self.sidebar_visible = not self.sidebar_visible
         self.rail_btn.config(text="◀" if self.sidebar_visible else "▶")
 
         if self.sidebar_visible:
             self.h_splitter.add(self.sidebar_frame, weight=0)
-
             self.update_idletasks()
-
-            current_width = self.winfo_width()
-            default_sash = (
-                max(Theme.scaled_val(50), current_width - Theme.scaled_val(280))
-                if current_width > Theme.scaled_val(280)
-                else Theme.scaled_val(800)
-            )
-
-            dash_sash = getattr(
-                self.configuration.settings, "dashboard_sash", default_sash
-            )
-            if dash_sash < Theme.scaled_val(
-                50
-            ) or dash_sash >= current_width - Theme.scaled_val(20):
-                dash_sash = default_sash
-
-            self.h_splitter.sashpos(0, dash_sash)
+            self.restore_sash()
         else:
-            try:
-                self.configuration.settings.dashboard_sash = self.h_splitter.sashpos(0)
-            except:
-                pass
             self.h_splitter.forget(self.sidebar_frame)
 
         self.configuration.settings.collapsible_states["sidebar_panel"] = (

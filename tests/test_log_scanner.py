@@ -717,6 +717,29 @@ def test_read_log_lines_offsets_resume_at_the_next_line(tmp_path):
     assert lines[-1][1] == log.stat().st_size
 
 
+def test_cr_only_replay_recovers_the_last_pack(function_scanner):
+    with open(TEST_LOG_FILE_LOCATION, "wb") as log:
+        log.write(f"{OTJ_EVENT_ENTRY}\r{OTJ_P1P1_ENTRY}\r".encode())
+
+    assert function_scanner.draft_start_search()
+    assert function_scanner.draft_data_search()
+    assert function_scanner.retrieve_current_pack_and_pick() == (1, 1)
+    assert function_scanner.pack_offset == os.path.getsize(TEST_LOG_FILE_LOCATION)
+
+
+def test_read_log_lines_mixed_endings_and_split_crlf(tmp_path):
+    log = tmp_path / "Player.log"
+    log.write_bytes(b"a\rb\r\nc\nd\r")
+    lines = [("a\n", 2), ("b\n", 5), ("c\n", 7)]
+    assert list(read_log_lines(str(log), 0)) == lines
+    for index, (_, offset) in enumerate(lines):
+        assert list(read_log_lines(str(log), offset)) == lines[index + 1 :]
+
+    with log.open("ab") as stream:
+        stream.write(b"\n")
+    assert list(read_log_lines(str(log), 7)) == [("d\n", 10)]
+
+
 @pytest.mark.parametrize("ending", [b"\n", b"\r\n"])
 def test_read_log_lines_leaves_a_partial_line_for_the_next_scan(tmp_path, ending):
     """Arena may be halfway through a line, a character or a line ending."""

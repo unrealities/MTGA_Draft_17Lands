@@ -46,13 +46,34 @@ def read_log_lines(path: str, offset: int):
     to startup.
     """
     with open(path, "rb") as log:
-        log.seek(offset)
+        # A trailing CR could be half a CRLF write. Accept it only if the
+        # preceding record used bare CR, including when resuming a replay.
+        previous_cr = False
+        if offset:
+            log.seek(offset - 1)
+            previous_cr = log.read(1) == b"\r"
         for raw in log:
-            if not raw.endswith(b"\n"):
-                break
-            offset += len(raw)
-            line = raw.decode("utf-8", errors="replace")
-            yield line.replace("\r\n", "\n"), offset
+            # Binary iteration already splits ordinary LF and CRLF logs.
+            if raw.endswith(b"\n") and raw.find(b"\r", 0, -2) == -1:
+                previous_cr = False
+                offset += len(raw)
+                yield raw.decode("utf-8", errors="replace").replace("\r\n", "\n"), offset
+                continue
+
+            # A CR-only log may arrive in one read.
+            records = raw.splitlines(keepends=True)
+            for index, record in enumerate(records):
+                if record.endswith(b"\n"):
+                    previous_cr = False
+                elif record.endswith(b"\r"):
+                    if index == len(records) - 1 and not previous_cr:
+                        return
+                    previous_cr = True
+                else:
+                    return
+                offset += len(record)
+                line = record.rstrip(b"\r\n").decode("utf-8", errors="replace")
+                yield line + "\n", offset
 
 
 def strip_inventory(line: str) -> str:

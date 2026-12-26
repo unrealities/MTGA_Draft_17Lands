@@ -139,6 +139,27 @@ class TestAppLayoutManager:
             apply_func()
             layout.splitter.sashpos.assert_called_with(0, 600)
 
+    def test_closing_with_hidden_pack_preserves_the_saved_divider(self, mock_app):
+        layout = AppLayoutManager(mock_app)
+        layout.build()
+        mock_app.configuration.settings.dashboard_sash = 650
+        splitter = layout.dashboard.h_splitter
+        with (
+            patch.object(splitter, "winfo_ismapped", return_value=False) as mapped,
+            patch.object(splitter, "sashpos", return_value=0) as sashpos,
+        ):
+            layout.save_window_state()
+            sashpos.assert_not_called()
+            assert mock_app.configuration.settings.dashboard_sash == 650
+
+            mapped.return_value = True
+            layout.save_window_state()
+            assert mock_app.configuration.settings.dashboard_sash == 650
+
+            sashpos.return_value = 440
+            layout.save_window_state()
+            assert mock_app.configuration.settings.dashboard_sash == 440
+
     def test_session_info_updates_cleanly(self, mock_app):
         """Verify the bottom metadata text updates correctly and handles None."""
         layout = AppLayoutManager(mock_app)
