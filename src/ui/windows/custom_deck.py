@@ -19,14 +19,8 @@ from PIL import Image, ImageTk
 
 from src import constants
 from src.advisor.deck_builder import BuildContext, active_deck_colors
-from src.card_logic import (
-    copy_deck,
-    format_types_for_ui,
-    get_strict_colors,
-    is_castable,
-)
+from src.card_logic import copy_deck, format_types_for_ui
 from src.deck import DECK_SIZE, Deck
-from src.mana_cost import mana_color_demand
 from src.ui.styles import Theme
 from src.ui.components import DynamicTreeviewManager, CardToolTip, AutoScrollbar
 from src.utils import bind_scroll, normalize_color_string
@@ -437,7 +431,7 @@ class CustomDeckPanel(ttk.Frame):
             stats = simulate_deck(deck.main, iterations=10000)
             self._show_if_current(deck, lambda: self._show_sim_results(stats))
         except Exception as e:
-            self.after(0, lambda err=str(e): self._show_sim_error(err))
+            self._show_if_current(deck, lambda err=str(e): self._show_sim_error(err))
 
     def _auto_optimize_deck(self):
         """Entry point for the AI Auto-Optimize button."""
@@ -459,8 +453,7 @@ class CustomDeckPanel(ttk.Frame):
 
             from src.card_logic import optimize_deck
 
-            preferred = deck.build_context.colors if deck.build_context else ()
-            deck_colors = active_deck_colors(mana_color_demand(deck.spells, preferred))
+            deck_colors = active_deck_colors(deck.color_pips)
             archetype_key = (
                 normalize_color_string("".join(deck_colors[:2]))
                 if deck_colors
@@ -511,7 +504,7 @@ class CustomDeckPanel(ttk.Frame):
                     "Optimization Failed", err_msg, parent=self
                 )
 
-            self.after(0, show_err)
+            self._show_if_current(deck, show_err)
 
     def _show_sim_loading(self, msg="Running 10,000 Monte Carlo Simulations..."):
         for widget in self.sim_frame.winfo_children():
@@ -705,63 +698,18 @@ class CustomDeckPanel(ttk.Frame):
         if stats["removal_t4"] < 45:
             advice.append("• Low early interaction. Prioritize cheap removal.")
 
-        deck_colors = set()
-        for c in self.deck.main:
-            if "Land" not in c.get("types", []):
-                for col in c.get("colors", []):
-                    deck_colors.add(col)
-
+        deck = self.deck
+        deck_colors = active_deck_colors(deck.color_pips)
         if len(deck_colors) >= 3:
             advice.append(
                 "⚠️ Mana Base: You are playing 3+ colors. This inherently increases your risk of color screw. Ensure you have at least 3-4 strong fixing sources."
             )
 
-        # Swap Suggestions
-        if not optimization_note:
-            if stats["cast_t2"] < 50 or stats["flood_t5"] > 25:
-                expensive_cards = [
-                    c
-                    for c in self.deck.main
-                    if int(c.get("cmc", 0)) >= 5 and "Land" not in c.get("types", [])
-                ]
-                if expensive_cards:
-                    deck_spells = [
-                        c for c in self.deck.main if "Land" not in c.get("types", [])
-                    ]
-                    deck_colors_strict = (
-                        get_strict_colors(deck_spells)
-                        if deck_spells
-                        else ["W", "U", "B", "R", "G"]
-                    )
-
-                    worst_expensive = min(
-                        expensive_cards,
-                        key=lambda x: float(
-                            x.get("deck_colors", {})
-                            .get("All Decks", {})
-                            .get("gihwr", 0)
-                        ),
-                    )
-                    cheap_sb = [
-                        c
-                        for c in self.deck.sideboard
-                        if int(c.get("cmc", 0)) <= 3
-                        and "Land" not in c.get("types", [])
-                        and "Creature" in c.get("types", [])
-                        and is_castable(c, deck_colors_strict, strict=True)
-                    ]
-                    if cheap_sb:
-                        best_cheap = max(
-                            cheap_sb,
-                            key=lambda x: float(
-                                x.get("deck_colors", {})
-                                .get("All Decks", {})
-                                .get("gihwr", 0)
-                            ),
-                        )
-                        advice.append(
-                            f"• Swap: Cut [{worst_expensive['name']}] for [{best_cheap['name']}] to lower curve."
-                        )
+        if not optimization_note and (stats["cast_t2"] < 50 or stats["flood_t5"] > 25):
+            swap = deck.suggest_curve_swap(deck_colors)
+            if swap:
+                cut, add = swap
+                advice.append(f"• Swap: Cut [{cut}] for [{add}] to lower curve.")
 
         for tip in advice:
             lbl_tip = ttk.Label(sim_frame, text=tip, font=Theme.scaled_font(9))

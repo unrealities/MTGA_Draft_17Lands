@@ -150,6 +150,17 @@ def test_auto_lands_moves_the_worst_extra_nonbasics_to_the_sideboard():
     assert counts(filled.sideboard) == {"Dual B": 3}
 
 
+def test_auto_lands_ranks_unrated_lands_by_their_estimate():
+    estimated = land("New dual")
+    estimated["deck_colors"]["All Decks"]["gihwr_estimate"] = 60.0
+    deck = Deck.from_lists([spell("Bear", 39), land("Rated", win_rate=45), estimated])
+
+    filled = deck.auto_lands()
+
+    assert counts(filled.main) == {"Bear": 39, "New dual": 1}
+    assert counts(filled.sideboard) == {"Rated": 1}
+
+
 def test_auto_lands_without_spells_changes_nothing():
     deck = Deck().move_to_main("Forest", 17)
 

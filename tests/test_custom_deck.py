@@ -136,6 +136,29 @@ class TestCustomDeckPanel:
         assert panel.deck.size == 41
         assert sim_labels(panel) == ["The deck changed. Run it again."]
 
+    @pytest.mark.parametrize("optimize", [False, True])
+    @pytest.mark.parametrize("edited", [False, True])
+    def test_task_errors_apply_only_to_the_current_deck(self, root, optimize, edited):
+        panel = CustomDeckPanel(root, MagicMock(), Configuration(), MagicMock())
+        original = panel.deck = Deck.from_lists([bears(40)])
+        task = panel._run_auto_optimize_task if optimize else panel._run_monte_carlo_task
+        worker = "optimize_deck" if optimize else "simulate_deck"
+
+        with (
+            patch(f"src.card_logic.{worker}", side_effect=ValueError("Test failure")),
+            patch("tkinter.messagebox.showwarning") as warning,
+        ):
+            task(original)
+            if edited:
+                panel._add_specific_basic("Forest")
+            root.update()
+
+        if edited:
+            assert sim_labels(panel) == ["The deck changed. Run it again."]
+        else:
+            assert any("Test failure" in text for text in sim_labels(panel))
+        assert warning.call_count == int(optimize and not edited)
+
     def test_optimizing_keeps_the_imported_scoring_inputs(self, root):
         from src.advisor.deck_builder import BuildContext
 

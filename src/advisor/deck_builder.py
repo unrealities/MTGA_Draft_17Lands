@@ -91,6 +91,29 @@ def active_deck_colors(pips):
     return sorted((c for c, n in pips.items() if n > 0), key=lambda c: -pips[c])
 
 
+def _variant_colors(spells, colors, arch_key, variant_name):
+    """Derive the displayed archetype and Safe Core identity from this build's pips."""
+    pips = mana_color_demand(spells, colors)
+    active = active_deck_colors(pips)
+    # Incidental single pips should not disqualify an otherwise two-color deck.
+    identity = [c for c in active if pips[c] >= 2] or active[:2]
+    if not active:
+        return active, identity, arch_key, variant_name
+    if len(active) == 1:
+        return active, identity, active[0], "Consistent"
+    if len(active) == 2 and pips[active[1]] <= 3:
+        return active, identity, active[0], f"Splash {active[1]}"
+
+    pair = normalize_color_string("".join(active[:2]))
+    if len(active) == 2:
+        variant_name = "Consistent"
+    elif "Soup" in variant_name:
+        variant_name = "Good Stuff (Soup)"
+    else:
+        variant_name = f"Splash {''.join(active[2:])}"
+    return active, identity, pair, variant_name
+
+
 def score_build(deck, colors, pool_size, metrics, splash=(), tier_data=None):
     """A built deck's (score, breakdown), as Suggest Deck ranks its decks.
 
@@ -367,48 +390,9 @@ def suggest_deck(
             if spell_count < 15:
                 return
 
-            pips = mana_color_demand(spells, colors)
-            active_colors = active_deck_colors(pips)
-
-            # A deck's true color identity ignores incidental single pips from a
-            # lone gold/hybrid card (e.g. one 5-color card adding a stray white
-            # pip to a Golgari deck). Such a deck is still mechanically 2-color
-            # and should qualify as a non-soupy "safe" option.
-            identity_colors = [c for c in active_colors if pips.get(c, 0) >= 2]
-            if not identity_colors:
-                identity_colors = active_colors[:2] if active_colors else []
-
-            if not active_colors:
-                true_arch_key, true_variant_name = arch_key, variant_name
-            else:
-                if len(active_colors) == 1:
-                    true_arch_key, true_variant_name = active_colors[0], "Consistent"
-                elif len(active_colors) == 2:
-                    if pips[active_colors[1]] <= 3:
-                        true_arch_key, true_variant_name = (
-                            active_colors[0],
-                            f"Splash {active_colors[1]}",
-                        )
-                    else:
-                        true_arch_key = "".join(
-                            sorted(
-                                active_colors[:2],
-                                key=lambda x: constants.CARD_COLORS.index(x),
-                            )
-                        )
-                        true_variant_name = "Consistent"
-                else:
-                    true_arch_key = "".join(
-                        sorted(
-                            active_colors[:2],
-                            key=lambda x: constants.CARD_COLORS.index(x),
-                        )
-                    )
-                    true_variant_name = (
-                        "Good Stuff (Soup)"
-                        if "Soup" in variant_name
-                        else f"Splash {''.join(active_colors[2:])}"
-                    )
+            active_colors, identity_colors, true_arch_key, true_variant_name = _variant_colors(
+                spells, colors, arch_key, variant_name
+            )
 
             opt_deck, opt_sb, opt_note = deck, sb, ""
 
@@ -538,15 +522,20 @@ def suggest_deck(
         # Built from the first deck before Safe Core is labeled, so that label
         # stays on one deck.
         sixteen_lands = None
-        top_label, top_data = final_list[0]
+        _, top_data = final_list[0]
         deck = sixteen_land_version(top_data, metrics)
         if deck:
             spells = [c for c in deck if "Land" not in c.get("types", [])]
-            score, breakdown = top_data["build_context"].score(deck, metrics)
-            prefix = f"{top_data['label_prefix']}, 16 Lands"
+            context = top_data["build_context"]
+            score, breakdown = context.score(deck, metrics)
+            active, identity, arch_key, variant = _variant_colors(
+                spells, context.colors, normalize_color_string("".join(context.colors)),
+                top_data["label_prefix"],
+            )
+            prefix = f"{variant}, 16 Lands"
             record = estimate_record(score, is_bo3)
             sixteen_lands = (
-                f"{top_label.split(' ', 1)[0]} {prefix} [Est: {record}] (Power: {score:.0f})",
+                f"{arch_key} {prefix} [Est: {record}] (Power: {score:.0f})",
                 {
                     **top_data,
                     "label_prefix": prefix,
@@ -554,9 +543,8 @@ def suggest_deck(
                     "record": record,
                     "deck_cards": deck,
                     "sideboard_cards": get_sideboard(taken_cards, deck),
-                    "colors": active_deck_colors(
-                        mana_color_demand(spells, top_data["build_context"].colors)
-                    ),
+                    "colors": active,
+                    "identity_colors": identity,
                     "breakdown": breakdown,
                     "stats": simulate_deck(deck, iterations=10000),
                 },

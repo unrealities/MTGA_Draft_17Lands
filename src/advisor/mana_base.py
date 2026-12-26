@@ -7,6 +7,9 @@ from src import constants
 from src.card_utils import overall_win_rate
 from src.mana_cost import assign_mana_colors, mana_color_demand, off_color_requirements
 
+_BASIC_NAMES = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Forest"}
+_SNOW_SOURCES = {f"Snow-Covered {name}": color for color, name in _BASIC_NAMES.items()}
+
 
 def calculate_dynamic_mana_base(spells, non_basic_lands, colors, forced_count=17):
     if forced_count <= 0:
@@ -20,31 +23,26 @@ def calculate_dynamic_mana_base(spells, non_basic_lands, colors, forced_count=17
 
     analyzer = ManaSourceAnalyzer(spells + non_basic_lands)
     existing_sources = analyzer.sources
+    # Auto Lands keeps drafted snow basics. Credit those already in the deck
+    # without treating basic lands in the draft pool as splash fixing.
+    for land in non_basic_lands:
+        color = _SNOW_SOURCES.get(land.get("name"))
+        if color and "Basic" in land.get("types", []):
+            existing_sources[color] += land.get("count", 1)
     any_color_lands = analyzer.any_color_land_sources
     any_color_spells = analyzer.any_color_spell_sources
     any_color_enabler_pips = analyzer.any_color_enabler_pips
 
     for card, assigned in zip(spells, assign_mana_colors(spells, colors)):
         copies = card.get("count", 1)
-        cost, cmc = card.get("mana_cost", ""), int(card.get("cmc", 99) or 99)
-
-        if cost:
-            card_color_pips = {c: 0 for c in constants.CARD_COLORS}
-            for color in assigned:
-                card_color_pips[color] += 1
-            for c, count in card_color_pips.items():
-                if count > 0:
-                    strict_pips[c] += count * copies
-                    if count > max_pip_in_single_card[c]:
-                        max_pip_in_single_card[c] = count
-                    if cmc < lowest_cmc[c]:
-                        lowest_cmc[c] = cmc
-        else:
-            for c in card.get("colors", []):
-                if c in colors:
-                    strict_pips[c] += copies
-                    max_pip_in_single_card[c] = max(1, max_pip_in_single_card[c])
-                    lowest_cmc[c] = min(cmc, lowest_cmc[c])
+        cmc = int(card.get("cmc", 99) or 99)
+        # The assignment includes fallback pips for missing costs, even in
+        # colors outside a Soup build's three preferred colors.
+        for c in set(assigned):
+            count = assigned.count(c)
+            strict_pips[c] += count * copies
+            max_pip_in_single_card[c] = max(count, max_pip_in_single_card[c])
+            lowest_cmc[c] = min(cmc, lowest_cmc[c])
 
     # Cover every color the deck actually pips, not just the declared ones —
     # splash/hybrid spells outside the declared colors still need sources.
@@ -156,16 +154,9 @@ def calculate_dynamic_mana_base(spells, non_basic_lands, colors, forced_count=17
 def create_basic_lands(color, count):
     if count <= 0:
         return []
-    map_name = {
-        "W": "Plains",
-        "U": "Island",
-        "B": "Swamp",
-        "R": "Mountain",
-        "G": "Forest",
-    }
     return [
         {
-            "name": map_name.get(color, "Wastes"),
+            "name": _BASIC_NAMES.get(color, "Wastes"),
             "cmc": 0,
             "types": ["Land", "Basic"],
             "colors": [color],

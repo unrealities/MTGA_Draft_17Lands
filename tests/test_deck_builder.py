@@ -557,6 +557,22 @@ def test_first_deck_is_also_offered_with_16_lands(sample_pool, mock_metrics):
     )[0]
 
 
+def test_16_land_label_and_identity_include_the_added_spells_color(monkeypatch, mock_metrics):
+    from src.advisor import deck_builder
+
+    red = {"name": "Goblin", "types": ["Creature"], "colors": ["R"], "cmc": 2,
+           "mana_cost": "{1}{R}", "deck_colors": {"All Decks": {"gihwr": 58.0}}}
+    green = {**red, "name": "Bear", "colors": ["G"], "mana_cost": "{G}{G}",
+             "deck_colors": {"All Decks": {"gihwr": 55.0}}}
+    monkeypatch.setattr(deck_builder, "GLOBAL_DECK_CACHE", {})
+    monkeypatch.setattr(deck_builder, "simulate_deck", lambda *args, **kwargs: {})
+    results = suggest_deck([red] * 23 + [green], mock_metrics, None)
+    (first, original), (label, alternate) = results.items()
+    assert first.startswith("R ") and original["identity_colors"] == ["R"]
+    assert label.startswith("R Splash G, 16 Lands ")
+    assert alternate["colors"] == alternate["identity_colors"] == ["R", "G"]
+
+
 def _seventeen_lands(sideboard, splash=()):
     """A red-green deck of 23 spells and 17 lands, as suggest_deck() describes it."""
     from src.advisor.deck_builder import BuildContext

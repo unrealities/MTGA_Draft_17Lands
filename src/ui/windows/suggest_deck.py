@@ -20,7 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageTk
 
 from src import constants
-from src.card_logic import copy_deck, get_strict_colors, is_castable
+from src.advisor.deck_builder import active_deck_colors
+from src.card_logic import copy_deck
 from src.deck import Deck
 from src.ui.styles import Theme
 from src.ui.components import DynamicTreeviewManager, CardToolTip, AutoScrollbar
@@ -532,64 +533,20 @@ class SuggestDeckPanel(ttk.Frame):
         if stats["removal_t4"] < 45:
             advice.append("• Low early interaction. Prioritize cheap removal.")
 
-        deck_colors = set()
-        for c in self.current_deck_list:
-            if "Land" not in c.get("types", []):
-                for col in c.get("colors", []):
-                    deck_colors.add(col)
-
+        deck = Deck.from_lists(
+            self.current_deck_list, self.current_sb_list, self.current_build_context
+        )
+        deck_colors = active_deck_colors(deck.color_pips)
         if len(deck_colors) >= 3:
             advice.append(
                 "⚠️ Mana Base: You are playing 3+ colors. This inherently increases your risk of color screw. Ensure you have at least 3-4 strong fixing sources."
             )
 
-        # Swap Suggestions
         if stats["cast_t2"] < 50 or stats["flood_t5"] > 25:
-            expensive_cards = [
-                c
-                for c in self.current_deck_list
-                if int(c.get("cmc", 0)) >= 5 and "Land" not in c.get("types", [])
-            ]
-            if expensive_cards:
-                deck_spells = [
-                    c
-                    for c in self.current_deck_list
-                    if "Land" not in c.get("types", [])
-                ]
-                deck_colors_strict = (
-                    get_strict_colors(deck_spells)
-                    if deck_spells
-                    else ["W", "U", "B", "R", "G"]
-                )
-
-                worst_expensive = min(
-                    expensive_cards,
-                    key=lambda x: float(
-                        x.get("deck_colors", {})
-                        .get("All Decks", {})
-                        .get("gihwr", 0)
-                    ),
-                )
-                cheap_sb = [
-                    c
-                    for c in self.current_sb_list
-                    if int(c.get("cmc", 0)) <= 3
-                    and "Land" not in c.get("types", [])
-                    and "Creature" in c.get("types", [])
-                    and is_castable(c, deck_colors_strict, strict=True)
-                ]
-                if cheap_sb:
-                    best_cheap = max(
-                        cheap_sb,
-                        key=lambda x: float(
-                            x.get("deck_colors", {})
-                            .get("All Decks", {})
-                            .get("gihwr", 0)
-                        ),
-                    )
-                    advice.append(
-                        f"• Swap: Cut [{worst_expensive['name']}] for [{best_cheap['name']}] to lower curve."
-                    )
+            swap = deck.suggest_curve_swap(deck_colors)
+            if swap:
+                cut, add = swap
+                advice.append(f"• Swap: Cut [{cut}] for [{add}] to lower curve.")
 
         for tip in advice:
             lbl_tip = ttk.Label(sim_frame, text=tip, font=Theme.scaled_font(9))
@@ -858,10 +815,9 @@ class SuggestDeckPanel(ttk.Frame):
 
         self.is_building = True
         self.var_archetype.set("Initializing AI Builder...")
-        self._update_dropdown_options(["Initializing AI Builder..."])
+        self._update_dropdown_options([])
         self._clear_table()
         self.suggestions = {}
-        self.incremental_labels = []
 
         metrics = (
             self.orchestrator.scanner.retrieve_set_metrics()
@@ -886,7 +842,14 @@ class SuggestDeckPanel(ttk.Frame):
         self._drain_token = getattr(self, "_drain_token", 0) + 1
         drain_token = self._drain_token
 
+        evaluated = 0
+
         def _progress_cb(msg):
+            # Only the final list has been ranked, filtered and capped.
+            nonlocal evaluated
+            if "variant_label" in msg:
+                evaluated += 1
+                msg = {"status": f"Decks evaluated: {evaluated}"}
             progress_q.put(msg)
 
         def _drain_progress():
@@ -897,23 +860,13 @@ class SuggestDeckPanel(ttk.Frame):
                     msg = progress_q.get_nowait()
                     try:
                         if "status" in msg:
-                            if not self.suggestions:
-                                self.var_archetype.set(msg["status"])
+                            self.var_archetype.set(msg["status"])
                             if getattr(self, "app_context", None) and hasattr(
                                 self.app_context, "loading_overlay"
                             ):
                                 self.app_context.loading_overlay.update_status(
                                     msg["status"]
                                 )
-                        elif "variant_label" in msg:
-                            lbl = msg["variant_label"]
-                            vd = msg["variant_data"]
-                            self.suggestions[lbl] = vd
-                            self.incremental_labels.append(lbl)
-                            self._update_dropdown_options(self.incremental_labels)
-
-                            if len(self.incremental_labels) == 1:
-                                self._on_deck_selection_change(lbl)
                         elif "done" in msg:
                             self._finalize_build(msg["done"])
                         elif "error" in msg:

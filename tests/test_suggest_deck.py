@@ -7,6 +7,9 @@ import pytest
 import tkinter
 import time
 from unittest.mock import MagicMock, patch
+from src.advisor.deck_builder import BuildContext
+from src.deck import Deck
+from src.ui.windows.custom_deck import CustomDeckPanel
 from src.ui.windows.suggest_deck import SuggestDeckPanel
 from src.configuration import Configuration
 from src import constants
@@ -107,6 +110,54 @@ class TestSuggestDeckPanel:
 
             assert any("BG Consistent" in l for l in labels)
             assert any("BG Splash R" in l for l in labels)
+
+    def test_only_filtered_decks_are_offered_during_build(self, root, mock_draft, mock_variants):
+        context = MagicMock()
+        panel = SuggestDeckPanel(root, mock_draft, Configuration(), app_context=context)
+        panel.sim_executor.submit = lambda fn: fn()
+
+        def build(pool, metrics, config, event, progress, dataset):
+            for index in range(8):
+                progress({"variant_label": f"Candidate {index}", "variant_data": mock_variants["BG Consistent"]})
+            return mock_variants
+
+        with (
+            patch("src.card_logic.suggest_deck", side_effect=build),
+            patch.object(panel, "_update_dropdown_options", wraps=panel._update_dropdown_options) as update,
+            patch.object(panel, "_render_deck", wraps=panel._render_deck) as render,
+        ):
+            panel.refresh()
+            wait_for_build(root, panel)
+
+        assert [call.args[0] for call in update.call_args_list] == [[], list(mock_variants)]
+        render.assert_called_once_with("BG Consistent")
+        context.loading_overlay.update_status.assert_any_call("Decks evaluated: 8")
+
+    @pytest.mark.parametrize("custom", [True, False])
+    def test_swap_and_warning_use_the_builds_hybrid_colors(self, root, mock_draft, mock_variants, custom):
+        main = [
+            {"name": "Hybrid", "mana_cost": "{W/U}", "colors": ["W", "U"], "cmc": 1},
+            {"name": "Dragon", "mana_cost": "{4}{R}", "colors": ["R"], "cmc": 5},
+        ]
+        side = [
+            {"name": color, "mana_cost": "{" + color + "}", "types": ["Creature"], "cmc": 1}
+            for color in ("W", "U")
+        ]
+        context = BuildContext(("U", "R"), (), 42)
+        if custom:
+            panel = CustomDeckPanel(root, mock_draft, Configuration(), MagicMock())
+            panel.deck = Deck.from_lists(main, side, context)
+        else:
+            panel = SuggestDeckPanel(root, mock_draft, Configuration())
+            panel.current_deck_list, panel.current_sb_list = main, side
+            panel.current_build_context = context
+
+        panel._show_sim_results(dict(mock_variants["BG Consistent"]["stats"], cast_t2=30))
+
+        labels = [w.cget("text") for w in panel.sim_frame.winfo_children()
+                  if isinstance(w, tkinter.ttk.Label)]
+        assert not any("3+ colors" in text for text in labels)
+        assert any("Cut [Dragon] for [U]" in text for text in labels)
 
     def test_deck_selection_updates_table(self, root, mock_draft, mock_variants):
         with patch("src.card_logic.suggest_deck", return_value=mock_variants):
