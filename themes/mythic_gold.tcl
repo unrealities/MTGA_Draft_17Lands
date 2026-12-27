@@ -108,8 +108,24 @@ if {[lsearch [ttk::style theme names] mythic_gold] == -1} {
         ttk::style configure TProgressbar -background $selectbg -troughcolor $fieldbg -borderwidth 0
         
         # Scrollbars
-        ttk::style configure TScrollbar -background $fieldbg -troughcolor $bg -arrowcolor $selectbg -relief flat
-        ttk::style map TScrollbar -background [list active $selectbg]
+        # (A flat bar without arrow buttons: the layouts keep only trough and thumb)
+        ttk::style layout Vertical.TScrollbar {
+            Vertical.Scrollbar.trough -sticky ns -children {
+                Vertical.Scrollbar.thumb -expand 1 -sticky nswe
+            }
+        }
+        ttk::style layout Horizontal.TScrollbar {
+            Horizontal.Scrollbar.trough -sticky we -children {
+                Horizontal.Scrollbar.thumb -expand 1 -sticky nswe
+            }
+        }
+        ttk::style configure TScrollbar -background $disabledfg -troughcolor $bg \
+            -bordercolor $bg -lightcolor $disabledfg -darkcolor $disabledfg \
+            -gripcount 0 -arrowsize 12 -relief flat
+        ttk::style map TScrollbar \
+            -background [list active $selectbg] \
+            -lightcolor [list active $selectbg] \
+            -darkcolor [list active $selectbg]
 
        # Panedwindow (The Draggable splitters between dashboard panels)
         ttk::style configure TPanedwindow -background $bg

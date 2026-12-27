@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from src import constants
 from src.configuration import Configuration
+from src.ui.scrolling import bind_scroll
 from src.ui.styles import Theme
 from src.ui.components import (
     DynamicTreeviewManager,
@@ -607,32 +608,8 @@ class SealedStudioWindow(tb.Toplevel):
         self.pool_canvas.grid(row=0, column=0, sticky="nsew")
         self.pool_scroll.grid(row=1, column=0, sticky="ew")
 
-        # Cross-platform mouse wheel scrolling horizontally for canvases
-        def _bind_horizontal_scroll(canvas):
-            import sys
-
-            if sys.platform == "darwin":
-                canvas.bind(
-                    "<MouseWheel>",
-                    lambda e: canvas.xview_scroll(-1 * e.delta, "units"),
-                    add="+",
-                )
-            elif sys.platform == "win32":
-                canvas.bind(
-                    "<MouseWheel>",
-                    lambda e: canvas.xview_scroll(-1 * (int(e.delta) // 120), "units"),
-                    add="+",
-                )
-            else:
-                canvas.bind(
-                    "<Button-4>", lambda e: canvas.xview_scroll(-1, "units"), add="+"
-                )
-                canvas.bind(
-                    "<Button-5>", lambda e: canvas.xview_scroll(1, "units"), add="+"
-                )
-
-        _bind_horizontal_scroll(self.deck_canvas)
-        _bind_horizontal_scroll(self.pool_canvas)
+        bind_scroll(self.deck_canvas, axis="x")
+        bind_scroll(self.pool_canvas, axis="x")
 
         self._bind_canvas_dnd(self.pool_canvas, is_pool=True)
         self._bind_canvas_dnd(self.deck_canvas, is_pool=False)
