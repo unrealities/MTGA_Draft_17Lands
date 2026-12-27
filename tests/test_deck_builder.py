@@ -75,6 +75,11 @@ def test_full_deck_suggestion_pipeline(sample_pool, mock_metrics):
     Consistency and Greedy deck variants.
     """
     config = Configuration()
+    # Three splashable cards: a deck that differs by fewer isn't shown. The bomb
+    # asks for two blue symbols in this pool, and such cards are never splashed.
+    bomb = next(c for c in sample_pool if c["name"] == "Dream Trawler")
+    bomb["mana_cost"] = "{5}{U}"
+    sample_pool += [{**bomb, "name": f"Air Elemental {i}"} for i in range(2)]
 
     # Run the massive function
     results = suggest_deck(sample_pool, mock_metrics, config, event_type="PremierDraft")
