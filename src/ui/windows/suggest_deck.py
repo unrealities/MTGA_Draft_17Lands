@@ -25,7 +25,8 @@ from src.card_logic import copy_deck
 from src.deck import Deck
 from src.ui.styles import Theme
 from src.ui.components import DynamicTreeviewManager, CardToolTip, AutoScrollbar
-from src.utils import bind_scroll, normalize_color_string
+from src.ui.scrolling import bind_scroll
+from src.utils import normalize_color_string
 
 
 def _sorted_sides(suggestion):
@@ -209,12 +210,7 @@ class SuggestDeckPanel(ttk.Frame):
         self.stats_frame.bind("<Configure>", _on_content_resize)
         self.stats_canvas.bind("<Configure>", _on_canvas_resize)
 
-        bind_scroll(self.stats_canvas, self.stats_canvas.yview_scroll)
-        bind_scroll(self.stats_frame, self.stats_canvas.yview_scroll)
-        self.stats_frame.bind(
-            "<Enter>",
-            lambda e: bind_scroll(self.stats_frame, self.stats_canvas.yview_scroll),
-        )
+        bind_scroll(self.stats_canvas)
 
         # --- SIMULATION & SAMPLE HAND TAB ---
         self.hand_tab = ttk.Frame(self.notebook, padding=Theme.scaled_val(15))
@@ -271,12 +267,7 @@ class SuggestDeckPanel(ttk.Frame):
         self.hand_container.bind("<Configure>", _on_hand_content_resize)
         self.hand_canvas.bind("<Configure>", _on_hand_canvas_resize)
 
-        bind_scroll(self.hand_canvas, self.hand_canvas.yview_scroll)
-        bind_scroll(self.hand_container, self.hand_canvas.yview_scroll)
-        self.hand_container.bind(
-            "<Enter>",
-            lambda e: bind_scroll(self.hand_container, self.hand_canvas.yview_scroll),
-        )
+        bind_scroll(self.hand_canvas)
 
         # Right Column: Scrollable Monte Carlo Simulation
         self.sim_outer_frame = ttk.Labelframe(
@@ -321,12 +312,7 @@ class SuggestDeckPanel(ttk.Frame):
         self.sim_frame.bind("<Configure>", _on_sim_frame_resize)
         self.sim_canvas.bind("<Configure>", _on_sim_canvas_resize)
 
-        bind_scroll(self.sim_canvas, self.sim_canvas.yview_scroll)
-        bind_scroll(self.sim_frame, self.sim_canvas.yview_scroll)
-        self.sim_frame.bind(
-            "<Enter>",
-            lambda e: bind_scroll(self.sim_frame, self.sim_canvas.yview_scroll),
-        )
+        bind_scroll(self.sim_canvas)
 
         self.sim_label = ttk.Label(
             self.sim_frame,

@@ -13,6 +13,7 @@ from PIL import Image, ImageTk
 from concurrent.futures import ThreadPoolExecutor
 from src import constants
 from src.card_logic import field_process_sort
+from src.ui.scrolling import bind_scroll, install_wheel_handler
 from src.ui.styles import Theme
 
 
@@ -1089,6 +1090,7 @@ class DynamicTreeviewManager(ttk.Frame):
             self, orient="vertical", command=self.tree.yview
         )
         self.tree.configure(yscrollcommand=self._scrollbar.set)
+        install_wheel_handler(self)
 
         self.tree.grid(row=0, column=0, sticky="nsew")
         self._scrollbar.grid(row=0, column=1, sticky="ns")
@@ -1585,6 +1587,7 @@ class ScrolledFrame(tb.Frame):
 
         self.canvas.configure(xscrollcommand=self.scrollbar.set)
         self.scrollbar.configure(command=self.canvas.xview)
+        bind_scroll(self.canvas, axis="x")
 
         self.scrollable_frame = tb.Frame(self.canvas)
         self.window_id = self.canvas.create_window(
@@ -1626,6 +1629,7 @@ class VerticalScrolledFrame(tb.Frame):
         self.canvas.grid(row=0, column=0, sticky="nsew")
         self.scrollbar.grid(row=0, column=1, sticky="ns")
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        bind_scroll(self.canvas)
 
         # The canvas window tracks _inner's requested height; the row minsize
         # keeps that at least the visible height so content can stretch.
@@ -1652,15 +1656,6 @@ class VerticalScrolledFrame(tb.Frame):
     def _on_theme_change(self, event=None):
         if self.winfo_exists():
             self.canvas.configure(bg=Theme.BG_PRIMARY)
-
-    def bind_mousewheel(self, widget=None):
-        """Scroll on the wheel anywhere over ``widget`` and its descendants."""
-        from src.utils import bind_scroll
-
-        widget = widget or self
-        bind_scroll(widget, self.canvas.yview_scroll)
-        for child in widget.winfo_children():
-            self.bind_mousewheel(child)
 
 
 class CardPile(tb.Frame):

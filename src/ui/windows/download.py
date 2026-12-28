@@ -12,6 +12,7 @@ from src.configuration import CONFIG_LOCK, write_configuration
 from src.file_extractor import FileExtractor
 from src.utils import retrieve_local_set_list, read_local_manifest
 from src.ui.components import DynamicTreeviewManager, AutoScrollbar
+from src.ui.scrolling import bind_scroll
 from src.ui.styles import Theme
 
 
@@ -64,10 +65,7 @@ class DownloadWindow(ttk.Frame):
         container.bind("<Configure>", _on_content_resize)
         canvas.bind("<Configure>", _on_canvas_resize)
 
-        from src.utils import bind_scroll
-
-        bind_scroll(canvas, canvas.yview_scroll)
-        bind_scroll(container, canvas.yview_scroll)
+        bind_scroll(canvas)
 
         self.table_manager = DynamicTreeviewManager(
             container,

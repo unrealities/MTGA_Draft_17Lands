@@ -187,9 +187,6 @@ class DraftRecapScreen(ttk.Frame):
             fill="both", expand=True, pady=Theme.scaled_val((0, 10))
         )
 
-        for scroller in self.tab_scrollers:
-            scroller.bind_mousewheel()
-
     def update_summary(self, taken_cards, metrics, draft_id, event_type):
         if not taken_cards or len(taken_cards) < 40:
             return
