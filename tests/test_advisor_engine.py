@@ -460,6 +460,24 @@ def test_deck_value_without_spread_keeps_scores(mock_metrics, deck_values, monke
     assert all(r.reasoning == main[n].reasoning for n, r in blended.items())
 
 
+def test_deck_value_below_zero_counts_as_zero(mock_metrics, deck_values, monkeypatch):
+    _, values = deck_values
+    values.update({"Alpha": 2.0, "Beta": 0.0, "Gamma": 0.0, "Delta": 0.0})
+    zero, _ = _scores(mock_metrics, DECK_VALUE_PACK, 1.0, monkeypatch)
+    values.update({"Beta": -0.5, "Gamma": -3.0})
+    monkeypatch.setattr(DraftAdvisor, "_deck_value_memo", (None, None, None))
+    negative, _ = _scores(mock_metrics, DECK_VALUE_PACK, 1.0, monkeypatch)
+    assert negative == zero
+
+
+def test_deck_values_all_below_zero_keep_scores(mock_metrics, deck_values, monkeypatch):
+    _, values = deck_values
+    values.update({"Alpha": -0.1, "Beta": -2.0, "Gamma": 0.0, "Delta": -1.0})
+    main, _ = _scores(mock_metrics, DECK_VALUE_PACK, 0.0, monkeypatch)
+    blended, _ = _scores(mock_metrics, DECK_VALUE_PACK, 1.0, monkeypatch)
+    assert blended == main
+
+
 def test_deck_value_duplicates_share_a_shift(mock_metrics, deck_values, monkeypatch):
     _, values = deck_values
     values.update({"Alpha": 0.0, "Beta": 3.0})

@@ -188,8 +188,9 @@ class DraftAdvisor:
         """Move each recommendation by its card's value to the deck (in place).
 
         score + DECK_VALUE_WEIGHT × SD(scores) × z(value), with the SD and the
-        z taken over the pack's distinct cards. A pack whose cards all add the
-        same keeps its scores."""
+        z taken over the pack's distinct cards. A card can be left out of the
+        deck, so a value below zero counts as zero. A pack whose cards all add
+        the same keeps its scores."""
         scores = {}
         for rec in recommendations:
             scores.setdefault(rec.card_name, rec.contextual_score)
@@ -201,7 +202,7 @@ class DraftAdvisor:
             logger.warning(f"Deck value error: {e}")
             return
         values = {
-            name: value for name, value in values.items()
+            name: max(0.0, value) for name, value in values.items()
             if name in scores and isinstance(value, (int, float)) and math.isfinite(value)
         }
         if len(values) < 2:

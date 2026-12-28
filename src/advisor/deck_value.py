@@ -6,18 +6,18 @@ V(pool) is the deck score of the best of the app's quick builds of the pool
 (consistency and greedy in each of identify_top_pairs' color pairs, plus
 the soup), each scored as Suggest Deck scores its decks (score_build).
 
-A pool partway through the draft is short of a deck, and the deck score charges
-for missing spells only below a count scaled to the pool's size. Built as it is,
-an early pool would lose value from any good card rated below its current mean.
-So the pool is padded first with average filler cards: colorless 3-mana
-creatures rated at the set's mean GIH WR. There are 22 at the first pick, fading
-to none by the last, so early picks come down to a card's quality and how it
-fits a color pair, and later ones to what the real pool can build.
+A pool partway through the draft is short of a deck. So it is always padded with
+a deck's worth of average filler cards: colorless 3-mana creatures rated at the
+set's mean GIH WR. A slot still empty is one a later pick can fill, so a card
+adds value when it beats what an average card would do there.
 
 The deck-value experiments (fork branch exp/deck-value,
 experiments/2026-11-22-deck-value) found that this value, blended into the
 advisor's score, drafts decks the deck score rates higher, on card ratings that
 didn't see the drafts it was judged on, without picking worse cards by rank.
+Padding used to fade out as the pool grew. Keeping it whole drafts better decks,
+and so does counting a value below zero as zero, which the advisor does (branch
+exp/replacement-value, experiments/2026-12-25-replacement-value).
 """
 
 from src import constants
@@ -29,16 +29,10 @@ from src.advisor.deck_builder import (
 )
 from src.advisor.deck_scorer import identify_top_pairs
 
-# A full draft's picks and a deck's spells, as the deck score counts them.
-PICKS = 42
+# A deck's spells, as the deck score counts them.
 DECK_SPELLS = 23
 FILLER_CMC = 3
 FILLER_GIHWR_FALLBACK = 54.0
-
-
-def filler_count(pool_size):
-    """Fillers to pad a pool of pool_size cards with, before its next pick."""
-    return max(0, round(DECK_SPELLS * (PICKS - 1 - pool_size) / PICKS))
 
 
 def make_fillers(count, metrics):
@@ -113,7 +107,7 @@ def marginal_values(pack, pool, metrics, tier_data=None):
         return {}
 
     copies = _single_copies(pool)
-    fillers = make_fillers(filler_count(len(copies)), metrics)
+    fillers = make_fillers(DECK_SPELLS, metrics)
     base = _best_score(copies + fillers, metrics, tier_data)
     return {
         name: _best_score(copies + [card] + fillers, metrics, tier_data) - base
