@@ -11,7 +11,7 @@ import logging
 import tempfile
 import math
 from typing import List, Dict, Any, Optional
-from src.utils import is_cache_stale, normalize_color_string, sanitize_card_name
+from src.utils import average_pick, is_cache_stale, normalize_color_string, sanitize_card_name
 from src.constants import BASE_DIR, TIME_PERIOD_DEFAULT, TIME_PERIOD_RECENT_PICKS
 
 logger = logging.getLogger(__name__)
@@ -137,7 +137,8 @@ class Seventeenlands:
         How early cards go changes during a set, so last week's average pick
         predicts the next picks much better. Win rates stay all-time: a single
         week has too few games. 17Lands leaves out the average pick of a card
-        picked fewer than 200 times in the week; it keeps its all-time one.
+        picked fewer than 200 times in the week; it keeps its all-time one, and
+        so does a card whose weekly one is invalid.
         """
         try:
             recent, _ = self._fetch_archetype_with_cache(
@@ -152,7 +153,7 @@ class Seventeenlands:
                 .get("deck_colors", {})
                 .get("All Decks")
             )
-            pick = round(float(card.get("avg_pick") or 0), 2)
+            pick = average_pick(card.get("avg_pick"))
             if stats and pick:
                 stats["ata"] = pick
 

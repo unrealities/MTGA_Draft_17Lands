@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timezone, timedelta
 from server import config
 from server.transform import parse_scryfall_types
-from src.utils import normalize_color_string
+from src.utils import average_pick, normalize_color_string
 
 logger = logging.getLogger(__name__)
 
@@ -278,7 +278,8 @@ def _use_recent_picks(
     How early cards go changes during a set, so last week's average pick
     predicts the next picks much better. Win rates stay all-time: a single week
     has too few games. 17Lands leaves out the average pick of a card picked
-    fewer than 200 times in the week; it keeps its all-time one.
+    fewer than 200 times in the week; it keeps its all-time one, and so does a
+    card whose weekly one is invalid.
     """
     params = {
         "expansion": set_code,
@@ -292,7 +293,7 @@ def _use_recent_picks(
         payload = client.respectful_get(base_url, params=params).json()
         data = payload.get("data") or [] if isinstance(payload, dict) else payload
         recent = {
-            card.get("name", "").replace("///", "//"): round(float(card.get("avg_pick") or 0), 2)
+            card.get("name", "").replace("///", "//"): average_pick(card.get("avg_pick"))
             for card in data
         }
     except Exception as e:

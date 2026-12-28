@@ -328,3 +328,26 @@ def test_all_time_average_picks_stay_if_the_last_week_fails_or_is_not_wanted():
     client = _by_period([{"name": "Rare", "avg_pick": 1.0}])
     assert _extract(client, "LATEST_EVENT")["All Decks"]["Rare"]["ata"] == 4.0
     assert client.respectful_get.call_count == 2
+
+
+INVALID_PICKS = ["NaN", float("nan"), "Infinity", True, False, -4, 0, 0.001, "", "early", [3], {}, None]
+
+
+@pytest.mark.parametrize("invalid", INVALID_PICKS)
+def test_an_invalid_weekly_pick_keeps_the_all_time_one(invalid):
+    """The other cards still get theirs, and the app accepts the dataset."""
+    from server.transform import transform_payload
+    from src.dataset_updater import validate_dataset_payload
+
+    data = _extract(_by_period([
+        {"name": "Up /// Down", "avg_pick": 2.346},
+        {"name": "Rare", "avg_pick": invalid},
+    ]))
+    assert {n: s["ata"] for n, s in data["All Decks"].items()} == {"Up // Down": 2.35, "Rare": 4.0}
+    # The app wants at least ten cards
+    for i in range(3, 12):
+        data["All Decks"][f"Card {i}"] = {**data["All Decks"]["Rare"], "arena_id": i}
+    dataset = transform_payload("MSH", "PremierDraft", {}, data, {}, {}, "2026-11-01", "2026-12-01", 100)
+    validate_dataset_payload(dataset)
+    assert dataset["card_ratings"]["1"]["deck_colors"]["All Decks"]["ata"] == 2.35
+    assert dataset["card_ratings"]["2"]["deck_colors"]["All Decks"]["ata"] == 4.0

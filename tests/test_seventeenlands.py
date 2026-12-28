@@ -571,3 +571,34 @@ def test_all_time_average_picks_stay_if_the_last_week_fails(seventeenlands, monk
     _periods(monkeypatch, seventeenlands, error)
     cards = seventeenlands.download_set_data("MSH", "PremierDraft", "ALL_TIME", ["All Decks"])
     assert cards["Risen"]["deck_colors"]["All Decks"]["ata"] == 4.0
+
+
+def _download_with_weekly_picks(mock_session, seventeenlands, picks):
+    """Average picks after an all-time download, through the app's own payload checks."""
+    session, _ = mock_session
+
+    def get(url, timeout):
+        weekly = "time_period=LAST_WEEK" in url
+        rows = [
+            {"name": name, "ever_drawn_win_rate": 0.6, "avg_pick": pick if weekly else 4.5}
+            for name, pick in picks.items()
+        ]
+        return MagicMock(json=MagicMock(return_value={"data": rows}))
+
+    session.get.side_effect = get
+    with patch("src.seventeenlands.time.sleep"):
+        cards = seventeenlands.download_set_data("MSH", "PremierDraft", "ALL_TIME", ["All Decks"])
+    assert session.get.call_count == 2
+    return {name: card["deck_colors"]["All Decks"]["ata"] for name, card in cards.items()}
+
+
+@pytest.mark.parametrize("invalid", [-4, "-4", 0, 0.001, None])
+def test_an_invalid_weekly_pick_keeps_the_all_time_one(mock_session, seventeenlands, invalid):
+    picks = {"Risen": 2.346, "Rare": invalid}
+    assert _download_with_weekly_picks(mock_session, seventeenlands, picks) == {"Risen": 2.35, "Rare": 4.5}
+
+
+@pytest.mark.parametrize("invalid", ["NaN", float("nan"), float("inf"), True, "early"])
+def test_a_malformed_weekly_response_keeps_every_all_time_pick(mock_session, seventeenlands, invalid):
+    picks = {"Risen": 2.346, "Rare": invalid}
+    assert _download_with_weekly_picks(mock_session, seventeenlands, picks) == {"Risen": 4.5, "Rare": 4.5}

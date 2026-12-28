@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import time
 import platform
@@ -499,6 +500,18 @@ def normalize_color_string(color_string: str) -> str:
     sorted_symbols = sorted(list(set(symbols)), key=lambda x: CARD_COLORS.index(x))
 
     return "".join(sorted_symbols)
+
+
+def average_pick(value):
+    """17Lands' average pick rounded to two decimals, or None unless it is a
+    finite, positive number."""
+    if isinstance(value, bool):
+        return None
+    try:
+        pick = round(float(value), 2)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return pick if math.isfinite(pick) and pick > 0 else None
 
 
 def is_cache_stale(filepath: str, hours: int = 24) -> bool:
