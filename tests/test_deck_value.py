@@ -150,6 +150,24 @@ def test_a_strong_land_adds_its_points_to_the_deck(metrics):
     assert values["Plain Land"] == pytest.approx(0.0)
 
 
+def test_only_lands_a_mono_colored_pool_can_use_add_value(metrics):
+    """The quick builders also try white with a second color, and put a land of
+    that color in the deck though no spell asks for it."""
+    def strong(name, text):
+        return {**TEMPLE, "name": name, "colors": [], "oracle_text": text}
+
+    blue = strong("Sanctum", "{T}: Add {U}.\n{3}{U}, {T}: Draw a card.")
+    fetch = strong("Fetch", "{1}, {T}: Search your library for a Plains or Island card.")
+    utility = strong("Utility", "{T}: Add {C}.\n{4}, {T}: Draw a card.")
+    values = marginal_values([TEMPLE, blue, fetch, utility], pool_of(["W"], 23), metrics)
+    assert values["Sanctum"] == pytest.approx(0.0)
+    assert values["Fetch"] == pytest.approx(0.0)
+    for card in (TEMPLE, utility):
+        points = deck_value.strong_land_points(card, ["W"])
+        assert points > 0
+        assert values[card["name"]] == pytest.approx(0.80 * points)
+
+
 def test_each_copy_of_a_strong_land_counts(metrics):
     deck = pool_of(["W"], 12) + pool_of(["U"], 11)
     one = deck_value._strong_land_score(deck + [TEMPLE], ["W", "U"])

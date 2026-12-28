@@ -29,7 +29,8 @@ _BASIC_TYPES = {"Plains": "W", "Island": "U", "Swamp": "B", "Mountain": "R", "Fo
 
 def strong_land_points(card, colors):
     """Win-rate points a copy adds to a deck of these colors beyond an ordinary
-    nonbasic land: 0 for ordinary lands, basics and spells."""
+    nonbasic land: 0 for ordinary lands, basics and spells. colors are the ones the
+    deck's spells ask for."""
     types = card.get("types", [])
     if (
         "Land" not in types
@@ -40,10 +41,12 @@ def strong_land_points(card, colors):
         return 0.0
     makes, fetches = _land_colors(card)
     useful = makes & set(colors)
-    if len(colors) < 2 or not useful:
-        useful = makes
-    if fetches and len(useful) >= 2:
+    if fetches:
         return 0.0  # lands that fetch a basic add 0.13 points whatever their IWD
+    if makes and not useful:
+        return 0.0  # its colors are of no use here; a colorless land has none to waste
+    if len(colors) < 2:
+        useful = makes  # a dual counts as a dual in a deck of one of its colors
     average, slope, usual_iwd = LAND_POINTS[min(len(useful), 2)]
     stats = card.get("deck_colors", {}).get("All Decks", {})
     iwd = stats.get(constants.DATA_FIELD_IWD)

@@ -54,6 +54,27 @@ def test_a_dual_with_one_of_the_decks_colors_counts_as_a_one_color_land():
     )
 
 
+def test_a_dual_is_worth_no_more_in_a_deck_of_one_of_its_colors():
+    card = land(DUAL, 3.0)
+    assert strong_land_points(card, ["W"]) == strong_land_points(card, ["W", "U"]) > 0
+
+
+@pytest.mark.parametrize(
+    "text, colors",
+    [(TEMPLE, ["U"]), (TEMPLE, ["U", "B"]), (DUAL, ["B"]), (DUAL, ["B", "R"])],
+)
+def test_a_land_of_other_colors_gets_nothing(text, colors):
+    assert strong_land_points(land(text, 6.0), colors) == 0.0
+
+
+@pytest.mark.parametrize("colors", [["W"], ["W", "U"]])
+def test_a_colorless_utility_land_counts_in_any_deck(colors):
+    assert strong_land_points(land(UTILITY, 3.0), colors) == pytest.approx(
+        0.222 + 0.251 * (3.0 - 0.38) - 0.20
+    )
+
+
+@pytest.mark.parametrize("colors", [["W"], ["W", "U"], ["W", "B"], ["B", "R"]])
 @pytest.mark.parametrize(
     "text",
     [
@@ -61,8 +82,8 @@ def test_a_dual_with_one_of_the_decks_colors_counts_as_a_one_color_land():
         "{1}, {T}: Search your library for a Plains or Island card.",
     ],
 )
-def test_lands_that_fetch_a_basic_are_ordinary(text):
-    assert strong_land_points(land(text, 6.0), ["W", "U"]) == 0.0
+def test_lands_that_fetch_a_basic_are_ordinary(text, colors):
+    assert strong_land_points(land(text, 6.0), colors) == 0.0
 
 
 def test_restricted_mana_does_not_make_a_land_a_dual():
