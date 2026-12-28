@@ -33,10 +33,6 @@ GLOBAL_DECK_CACHE = {}
 # the top deck; on 17Lands pools that cost about a point of game win rate
 # where it fired (experiments/2026-12-17-same-pool).
 
-# For each swap, Auto-Optimize tries this many deck spells against this many
-# sideboard spells.
-OPTIMIZE_CANDIDATES = 5
-
 
 def simulate_deck(deck_list, iterations=10000, seed=0):
     """Run the mana simulator.
@@ -189,35 +185,32 @@ def _swap_one(deck, sb, out_card, in_card):
     return new_deck, new_sb
 
 
-def _rated_spells(cards, archetype_key, *, strongest_first=False):
-    """Rank spells by archetype GIH win rate, falling back to All Decks."""
+def _rated_spells(cards, archetype_key):
+    """The spells with a GIH win rate in the archetype or over all decks. The
+    score leaves unrated spells out of its average, so one would look like an
+    upgrade on any weak spell."""
 
-    def get_wr(c):
+    def rated(c):
         ratings = c.get("deck_colors", {})
-        pair_wr = float(ratings.get(archetype_key, {}).get("gihwr") or 0)
-        return pair_wr or float(ratings.get("All Decks", {}).get("gihwr") or 0)
+        return any(
+            float(ratings.get(key, {}).get("gihwr") or 0) > 0
+            for key in (archetype_key, "All Decks")
+        )
 
-    def rank(entry):
-        wr, card = entry
-        # Match Custom Deck on ties so its post-swap sort cannot change the
-        # fifth candidate. Only the win rate reverses for the sideboard.
-        return (-wr if strongest_first else wr, card.get("cmc", 0), card["name"])
-
-    rated = [(get_wr(c), c) for c in cards if "Land" not in c.get("types", [])]
-    return sorted((x for x in rated if x[0] > 0), key=rank)
+    return [c for c in cards if "Land" not in c.get("types", []) and rated(c)]
 
 
 def _best_swap(deck, sb, archetype_key, colors, score):
-    """The one-copy swap that raises the deck score most among the shortlisted
-    spells, as (deck, sideboard, (cut, added)). None if no swap raises it."""
-    weakest = [c for _, c in _rated_spells(deck, archetype_key)][:OPTIMIZE_CANDIDATES]
+    """The one-copy swap that raises the deck score most, as (deck, sideboard,
+    (cut, added)). None if no swap raises it. Every rated spell in the deck is
+    tried against every rated one in the sideboard that the colors can cast."""
+    deck_spells = _rated_spells(deck, archetype_key)
     castable = [c for c in sb if is_castable(c, colors, strict=True)]
-    strongest = _rated_spells(castable, archetype_key, strongest_first=True)
-    strongest = [c for _, c in strongest][:OPTIMIZE_CANDIDATES]
-    base_score = score(deck) if weakest and strongest else 0.0
+    side_spells = _rated_spells(castable, archetype_key)
+    base_score = score(deck) if deck_spells and side_spells else 0.0
     swaps = []
-    for out_card in weakest:
-        for in_card in strongest:
+    for out_card in deck_spells:
+        for in_card in side_spells:
             if out_card["name"] == in_card["name"]:
                 continue
             new_deck, new_sb = _swap_one(deck, sb, out_card, in_card)
@@ -243,9 +236,8 @@ def optimize_deck(
 ):
     """Make the best score-improving swap, again and again until none improves.
 
-    archetype_key and colors are the starting deck's. Shortlist spells by GIH
-    win rate, falling back from archetype to All Decks. Imported decks keep
-    their original Power scoring context. Simulate only the result for display.
+    archetype_key and colors are the starting deck's. Imported decks keep their
+    original Power scoring context. Simulate only the result for display.
     """
     total_cards = sum(c.get("count", 1) for c in base_deck)
     if total_cards != 40:
@@ -290,7 +282,7 @@ def optimize_deck(
     elif not _rated_spells(final_deck, archetype_key):
         note = "Optimized: no main-deck spell has a win rate to compare"
     else:
-        note = "None of the swaps checked improved the deck score."
+        note = "No one-spell swap improves the deck score."
 
     final_stats = simulate_deck(final_deck, iterations=10000)
     return final_deck, final_sb, final_stats, note

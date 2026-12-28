@@ -105,17 +105,15 @@ def spell(name, wr, cost="{1}{G}", pair_wr=None, **card):
 
 
 @patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
-def test_optimize_deck_tries_the_lowest_rated_by_archetype(mock_sim, base_deck_and_sb):
-    """The archetype's rate picks which five spells are tried; the deck score,
-    which reads overall rates, picks among them."""
+def test_optimize_deck_tries_every_deck_spell(mock_sim, base_deck_and_sb):
+    """The best cut is found even if the archetype rates many spells below it."""
     base_deck, base_sb = base_deck_and_sb
     for i in range(5):  # five spells the archetype rates below the Behemoth
         base_deck[17 + i] = spell(f"Bear {i}", 54.0 if i == 3 else 55.0, pair_wr=45.0)
 
     _, _, _, opt_note = optimize_deck(base_deck, base_sb, "G", ["G"], METRICS)
 
-    # The first swap: the Behemoth isn't among the five tried
-    assert opt_note.startswith("Optimized: Power Up (-Bear 3, +Premium 2-Drop")
+    assert opt_note == "Optimized: Power Up (-Clunky Behemoth, +Premium 2-Drop)"
 
 
 @patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
@@ -167,17 +165,17 @@ def test_optimize_imported_soup_keeps_three_main_colors(mock_sim, monkeypatch):
 
 
 @patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
-def test_no_swap_message_only_covers_the_checked_candidates(mock_sim, base_deck_and_sb):
+def test_optimize_deck_tries_every_sideboard_spell(mock_sim, base_deck_and_sb):
+    """Five spells the archetype rates higher don't hide a better one."""
     deck, _ = base_deck_and_sb
-    sb = [spell(f"Pair favorite {i}", 50.0, pair_wr=60.0) for i in range(5)]
-    sb.append(spell("Sixth", 58.0, pair_wr=56.0))
-    unchanged, _, _, note = optimize_deck(deck, sb, "G", ["G"], METRICS)
+    favorites = [spell(f"Pair favorite {i}", 50.0, pair_wr=60.0) for i in range(5)]
+    unchanged, _, _, note = optimize_deck(deck, favorites, "G", ["G"], METRICS)
     assert unchanged == deck
-    assert note == "None of the swaps checked improved the deck score."
+    assert note == "No one-spell swap improves the deck score."
 
-    # The sixth card improves the deck once it enters the top five.
-    improved, _, _, _ = optimize_deck(deck, sb[1:], "G", ["G"], METRICS)
-    assert any(c["name"] == "Sixth" for c in improved)
+    sb = favorites + [spell("Sixth", 58.0, pair_wr=56.0)]
+    _, _, _, note = optimize_deck(deck, sb, "G", ["G"], METRICS)
+    assert note == "Optimized: Power Up (-Clunky Behemoth, +Sixth)"
 
 
 @patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
@@ -205,7 +203,7 @@ def test_optimize_deck_never_brings_in_an_unrated_spell(mock_sim, base_deck_and_
     )
 
     assert final_deck == base_deck
-    assert "swaps checked" in opt_note
+    assert "No one-spell swap" in opt_note
 
 
 @patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
@@ -239,7 +237,7 @@ def test_optimize_deck_skips_uncastable_and_land_sideboard_cards(
     assert final_deck == base_deck
     assert final_sb == base_sb
     assert final_stats is not None
-    assert "swaps checked" in opt_note
+    assert "No one-spell swap" in opt_note
 
 
 @pytest.mark.parametrize("sb_wr", [51.0, 50.0])
@@ -259,7 +257,7 @@ def test_optimize_deck_keeps_deck_when_best_sideboard_spell_rates_no_higher(
     assert final_deck == base_deck
     assert final_sb == base_sb
     assert final_stats is not None
-    assert "swaps checked" in opt_note
+    assert "No one-spell swap" in opt_note
 
 
 @patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
@@ -334,12 +332,12 @@ def test_optimize_deck_swaps_until_no_swap_helps(mock_sim, base_deck_and_sb):
     # Nothing is left for a second press
     again, _, _, note = optimize_deck(final_deck, final_sb, "G", ["G"], METRICS)
     assert again == final_deck
-    assert "swaps checked" in note
+    assert "No one-spell swap" in note
 
 
 @patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
 def test_optimize_finishes_before_custom_deck_resorts_tied_sideboard(mock_sim):
-    """After the first swap, A ties Terrible 4 for the last sideboard slot."""
+    """Sorting both sides again must not turn up another swap."""
     deck = [{"name": "Forest", "types": ["Land"], "count": 17}]
     deck += [spell("A", 54, pair_wr=48)]
     deck += [spell(name, 55, pair_wr=52) for name in "BCDE"]
@@ -360,29 +358,9 @@ def test_optimize_finishes_before_custom_deck_resorts_tied_sideboard(mock_sim):
     again, again_sb, _, _ = optimize_deck(shown, shown_sb, "G", ["G"], METRICS)
     assert again == shown
     assert again_sb == shown_sb
-    assert "-A, +Premium; -F, +A" in note
+    assert note == "Optimized: Power Up (-F, +Premium)"
     assert {c["name"] for c in remaining} == {"F", *(f"Terrible {i}" for i in range(5))}
 
-
-@pytest.mark.parametrize("reverse", [False, True])
-@patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
-def test_optimize_breaks_main_deck_rating_ties_by_mana_value(mock_sim, reverse):
-    """Only the cheaper of two spells tied for fifth is worth replacing."""
-    deck = [{"name": "Forest", "types": ["Land"], "count": 17}]
-    deck += [spell(name, 55, pair_wr=48) for name in "BCDE"]
-    deck += [
-        spell("Archer", 55, "{3}{G}", pair_wr=50, cmc=4),
-        spell("Wolf", 51, pair_wr=50),
-        spell("Filler", 55, count=17),
-    ]
-    if reverse:
-        deck.reverse()
-    final, remaining, _, _ = optimize_deck(
-        deck, [spell("Bear", 54)], "G", ["G"], METRICS
-    )
-
-    assert [c["name"] for c in remaining] == ["Wolf"]
-    assert sum(c["count"] for c in final) == 40
 
 
 @patch("src.advisor.deck_builder.simulate_deck", side_effect=fake_stats)
