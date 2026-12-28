@@ -122,7 +122,7 @@ def test_deck_score_ignores_simulated_mana_rates(sample_pool, mock_metrics, monk
 def test_safe_core_is_labeled_but_not_moved_to_first(sample_pool, mock_metrics, monkeypatch):
     """Suggest Deck shows its decks in score order: the Safe Core deck keeps its
     label and place even when it rates close to a better three-color deck."""
-    from src.advisor import deck_builder
+    from src.advisor import builds, deck_builder
 
     def score(deck, colors, pool_size, metrics, splash=(), tier_data=None):
         # Gruul splashing the blue bomb (three identity colors) rates highest;
@@ -134,7 +134,7 @@ def test_safe_core_is_labeled_but_not_moved_to_first(sample_pool, mock_metrics, 
             return (80.0 if "Dream Trawler" in names else 77.0), ""
         return 60.0, ""
 
-    monkeypatch.setattr(deck_builder, "score_build", score)
+    monkeypatch.setattr(builds, "score_build", score)
     deck_builder.clear_deck_cache()
     try:
         decks = suggest_deck(sample_pool, mock_metrics, Configuration())
@@ -332,6 +332,21 @@ def test_safe_deck_none_when_all_soupy():
     assert select_safe_deck_index(final_list) == -1
 
 
+def _suggest_these(monkeypatch, decks):
+    """Make these (main deck, deck score) pairs the builds of any pool. Each keeps its
+    score when it is scored again, as the 16-land version of it is."""
+    from src.advisor import deck_builder
+    from src.advisor.builds import CONSISTENT, Build, BuildContext
+
+    class FixedScore(BuildContext):
+        def score(self, deck, metrics, tier_data=None):
+            return next(score for main, score in decks if main[0] == deck[0]), ""
+
+    context = FixedScore(("R", "G"), (), 42)
+    builds = [Build(CONSISTENT, main, context, score, "") for main, score in decks]
+    monkeypatch.setattr(deck_builder, "draft_builds", lambda *a: builds)
+
+
 def _greedy_pool(main_g, main_b, splash_u):
     """Pool with castable GB main spells, strong mono-U splash candidates, and
     one GU dual so the splash is mechanically enabled."""
@@ -441,17 +456,9 @@ def test_decks_with_the_same_label_are_all_kept(sample_pool, mock_metrics, monke
         return spells + [{"name": "Mountain", "types": ["Basic", "Land"], "count": 17}]
 
     scores = {"Best": 84.0, "First": 79.7, "Second": 80.3}
-    decks = iter([deck(name) for name in scores])
-    monkeypatch.setattr(deck_builder, "identify_top_pairs", lambda *a: [["R", "G"]] * 3)
-    monkeypatch.setattr(deck_builder, "build_variant_consistency", lambda *a: next(decks))
-    monkeypatch.setattr(deck_builder, "build_variant_greedy", lambda *a: (None, ""))
-    monkeypatch.setattr(deck_builder, "build_variant_soup", lambda *a: (None, []))
+    _suggest_these(monkeypatch, [(deck(name), score) for name, score in scores.items()])
     monkeypatch.setattr(deck_builder, "simulate_deck", lambda *a, **kw: {})
     monkeypatch.setattr(deck_builder, "estimate_record", lambda *a: "5-3")
-    monkeypatch.setattr(
-        deck_builder, "score_build",
-        lambda d, *a, **kw: (scores[d[0]["name"].rsplit(" ", 1)[0]], ""),
-    )
     updates = []
     deck_builder.clear_deck_cache()
     try:
@@ -489,13 +496,8 @@ def _shown(monkeypatch, pool, metrics, powers, safe=None, sixteen=True):
                  "cmc": 2, "mana_cost": "{1}{%s}" % colors[k % len(colors)]} for k in range(23)
                 ] + [{"name": "Mountain", "types": ["Basic", "Land"], "count": 17}]
 
-    decks = iter([deck(i) for i in range(len(powers))])
-    monkeypatch.setattr(deck_builder, "identify_top_pairs", lambda *a: [["R", "G"]] * len(powers))
-    monkeypatch.setattr(deck_builder, "build_variant_consistency", lambda *a: next(decks))
-    monkeypatch.setattr(deck_builder, "build_variant_greedy", lambda *a: (None, ""))
-    monkeypatch.setattr(deck_builder, "build_variant_soup", lambda *a: (None, []))
+    _suggest_these(monkeypatch, [(deck(i), power) for i, power in enumerate(powers)])
     monkeypatch.setattr(deck_builder, "simulate_deck", lambda *a, **kw: {})
-    monkeypatch.setattr(deck_builder, "score_build", lambda d, *a, **kw: (powers[int(d[0]["name"].split()[1])], ""))
     if not sixteen:
         monkeypatch.setattr(deck_builder, "sixteen_land_version", lambda *a: None)
     else:

@@ -446,6 +446,8 @@ from src.advisor.deck_builder import (
     optimize_deck,
     simulate_deck,
     suggest_deck,
+)
+from src.advisor.builds import (
     build_variant_consistency,
     build_variant_greedy,
     build_variant_curve,

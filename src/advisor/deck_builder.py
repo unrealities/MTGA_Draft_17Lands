@@ -1,25 +1,24 @@
 """
 src/advisor/deck_builder.py
-AI Deck Suggester and Auto-Optimizer. Generates distinct archetype variants.
+AI Deck Suggester and Auto-Optimizer. Ranks and labels the builds of builds.py.
 """
 
 import logging
-from typing import NamedTuple
 
-from src import constants
-from src.card_utils import get_functional_cmc, overall_win_rate, stack_cards
+from src.card_utils import stack_cards
 from src.utils import normalize_color_string
-from src.mana_cost import mana_color_demand, off_color_requirements
-from src.advisor.mana_base import (
-    is_castable,
-    select_useful_lands,
-    calculate_dynamic_mana_base,
-    count_fixing,
-    get_strict_colors,
+from src.mana_cost import mana_color_demand
+from src.advisor.builds import (
+    CONSISTENT,
+    SPLASH,
+    BuildContext,
+    active_deck_colors,
+    draft_builds,
+    single_copies,
 )
+from src.advisor.mana_base import is_castable, calculate_dynamic_mana_base
 from src.advisor.deck_scorer import (
     get_card_rating,
-    identify_top_pairs,
     calculate_holistic_score,
     estimate_record,
 )
@@ -82,11 +81,6 @@ def select_safe_deck_index(final_list):
     return -1
 
 
-def active_deck_colors(pips):
-    """The colors a deck's spells ask for, most pips first."""
-    return sorted((c for c, n in pips.items() if n > 0), key=lambda c: -pips[c])
-
-
 def _variant_colors(spells, colors, arch_key, variant_name):
     """Derive the displayed archetype and Safe Core identity from this build's pips."""
     pips = mana_color_demand(spells, colors)
@@ -108,36 +102,6 @@ def _variant_colors(spells, colors, arch_key, variant_name):
     else:
         variant_name = f"Splash {''.join(active[2:])}"
     return active, identity, pair, variant_name
-
-
-def score_build(deck, colors, pool_size, metrics, splash=(), tier_data=None):
-    """A built deck's (score, breakdown), as Suggest Deck ranks its decks.
-
-    colors are the colors the deck was built in and splash the ones among them
-    that are a splash. The rest are its main colors; any other color its spells
-    need is a splash too."""
-    spells = [c for c in deck if "Land" not in c.get("types", [])]
-    active = active_deck_colors(mana_color_demand(spells, colors))
-    main = [c for c in colors if c not in splash]
-    return calculate_holistic_score(
-        deck,
-        active,
-        pool_size,
-        metrics,
-        tier_data,
-        splash_colors=[c for c in active if c not in main],
-    )
-
-
-class BuildContext(NamedTuple):
-    """Inputs to Power that cannot be recovered from a suggested deck's cards."""
-
-    colors: tuple[str, ...]
-    splash: tuple[str, ...]
-    pool_size: int
-
-    def score(self, deck, metrics):
-        return score_build(deck, self.colors, self.pool_size, metrics, splash=self.splash)
 
 
 def clear_deck_cache():
@@ -341,6 +305,47 @@ MAX_DECKS = 5
 MAX_POWER_BEHIND = 5.0
 
 
+def _build_name(build):
+    """What a build is called before its cards are looked at."""
+    if build.kind == SPLASH:
+        return f"Splash {build.context.splash[0]}"
+    return "Consistent" if build.kind == CONSISTENT else "Good Stuff (Soup)"
+
+
+def _describe(deck, context, score, notes, name, pool, is_bo3):
+    """(archetype, data) of a deck to suggest. data is what suggest_deck() returns
+    for it; its colors and name come from the cards that made the deck."""
+    spells = [c for c in deck if "Land" not in c.get("types", [])]
+    main_colors = [c for c in context.colors if c not in context.splash]
+    active, identity, archetype, name = _variant_colors(
+        spells, context.colors, normalize_color_string("".join(main_colors)), name
+    )
+    return archetype, {
+        "label_prefix": name,
+        "type": "Deck",
+        "rating": score,
+        "record": estimate_record(score, is_bo3),
+        "deck_cards": deck,
+        "sideboard_cards": get_sideboard(pool, deck),
+        "build_context": context,
+        "colors": active,
+        "identity_colors": identity,
+        "breakdown": notes,
+        "stats": simulate_deck(deck, iterations=10000),
+        "optimization_note": "",
+    }
+
+
+def _label(archetype, data, number=1, safe=False):
+    """A suggested deck's name in the window's dropdown. number tells apart decks
+    that would otherwise read the same."""
+    name = data["label_prefix"]
+    if safe:
+        name = "🛡️ Safe Core" + ("" if name == "Consistent" else f" {name}")
+    label = f"{archetype} {name} [Est: {data['record']}] (Power: {data['rating']:.0f})"
+    return label if number == 1 else f"{label} #{number}"
+
+
 def suggest_deck(
     taken_cards,
     metrics,
@@ -350,7 +355,7 @@ def suggest_deck(
     dataset_name=None,
 ):
     sorted_decks = {}
-    pool_size = len(taken_cards)
+    taken_cards = single_copies(taken_cards)
     is_bo3 = "Trad" in event_type
 
     playable_spells = [c for c in taken_cards if "Land" not in c.get("types", [])]
@@ -368,69 +373,42 @@ def suggest_deck(
                 progress_callback({"status": "Loaded optimized decks from cache."})
             return GLOBAL_DECK_CACHE[cache_key]
 
-        color_options = identify_top_pairs(taken_cards, metrics)
         all_variants, incomplete_variants = [], []
         seen_signatures = set()
         label_uses = {}
-        simulated_cache = {}  # Cache to prevent random variance on identical decks
+        named = {}  # label -> (archetype, number), to label the Safe Core
+        status = None
 
-        def process_variant(variant_name, deck, sb, colors, arch_key, splash=()):
-            if not deck:
-                return
-            spells = [c for c in deck if "Land" not in c.get("types", [])]
-            spell_count = sum(c.get("count", 1) for c in spells)
-            if spell_count < 15:
-                return
-
-            active_colors, identity_colors, true_arch_key, true_variant_name = _variant_colors(
-                spells, colors, arch_key, variant_name
-            )
-
-            opt_deck, opt_sb, opt_note = deck, sb, ""
-
-            # Generate a strict string signature of the 40-card deck
-            deck_sig = "|".join(
-                sorted([f"{c['name']}:{c.get('count', 1)}" for c in opt_deck])
-            )
-
-            build_context = BuildContext(tuple(colors), tuple(splash), pool_size)
-            if deck_sig in simulated_cache:
-                opt_stats, score, breakdown = simulated_cache[deck_sig]
+        for build in draft_builds(taken_cards, metrics):
+            if build.kind in (CONSISTENT, SPLASH):
+                pair = [c for c in build.context.colors if c not in build.context.splash]
+                analyzing = f"Analyzing {normalize_color_string(''.join(pair))} Archetypes..."
             else:
-                opt_stats = simulate_deck(opt_deck, iterations=10000)
-                score, breakdown = build_context.score(opt_deck, metrics)
-                simulated_cache[deck_sig] = (opt_stats, score, breakdown)
+                analyzing = "Analyzing Domain / Soup..."
+            if progress_callback and analyzing != status:
+                progress_callback({"status": analyzing})
+            status = analyzing
 
-            sig = tuple(
-                sorted([f"{c.get('name')}:{c.get('count', 1)}" for c in opt_deck])
-            )
+            spells = [c for c in build.main if "Land" not in c.get("types", [])]
+            if sum(c.get("count", 1) for c in spells) < 15:
+                continue
+            sig = tuple(sorted(f"{c['name']}:{c.get('count', 1)}" for c in build.main))
             if sig in seen_signatures:
-                return
+                continue
             seen_signatures.add(sig)
 
-            variant_data = {
-                "label_prefix": true_variant_name,
-                "type": "Deck",
-                "rating": score,
-                "record": estimate_record(score, is_bo3),
-                "deck_cards": opt_deck,
-                "sideboard_cards": opt_sb,
-                "build_context": build_context,
-                "colors": active_colors,
-                "identity_colors": identity_colors,
-                "breakdown": breakdown,
-                "stats": opt_stats,
-                "optimization_note": opt_note,
-            }
-
-            full_label = f"{true_arch_key} {true_variant_name} [Est: {variant_data['record']}] (Power: {score:.0f})"
+            archetype, variant_data = _describe(
+                build.main, build.context, build.score, build.notes,
+                _build_name(build), taken_cards, is_bo3,
+            )
             # Labels are the keys of the result and of the window's dropdown.
             # Two different decks can read the same, so number the later ones:
             # the second would otherwise replace the first.
-            label_uses[full_label] = label_uses.get(full_label, 0) + 1
-            if label_uses[full_label] > 1:
-                full_label = f"{full_label} #{label_uses[full_label]}"
-            if "Incomplete Deck" not in breakdown:
+            label = _label(archetype, variant_data)
+            label_uses[label] = number = label_uses.get(label, 0) + 1
+            full_label = _label(archetype, variant_data, number)
+            named[full_label] = archetype, number
+            if "Incomplete Deck" not in build.notes:
                 all_variants.append((full_label, variant_data))
             else:
                 incomplete_variants.append((full_label, variant_data))
@@ -438,50 +416,6 @@ def suggest_deck(
                 progress_callback(
                     {"variant_label": full_label, "variant_data": variant_data}
                 )
-
-        for main_colors in color_options:
-            arch_key = normalize_color_string("".join(main_colors))
-            if progress_callback:
-                progress_callback({"status": f"Analyzing {arch_key} Archetypes..."})
-
-            con_deck = build_variant_consistency(taken_cards, main_colors, metrics)
-            process_variant(
-                "Consistent",
-                con_deck,
-                get_sideboard(taken_cards, con_deck),
-                main_colors,
-                arch_key,
-            )
-
-            greedy_deck, splash_color = build_variant_greedy(
-                taken_cards, main_colors, metrics
-            )
-            if greedy_deck:
-                process_variant(
-                    f"Splash {splash_color}",
-                    greedy_deck,
-                    get_sideboard(taken_cards, greedy_deck),
-                    main_colors + [splash_color],
-                    arch_key,
-                    splash=[splash_color],
-                )
-
-        if progress_callback:
-            progress_callback({"status": "Analyzing Domain / Soup..."})
-        soup_deck, soup_colors = build_variant_soup(taken_cards, metrics)
-        if soup_deck:
-            soup_arch_key = (
-                normalize_color_string("".join(soup_colors[:3]))
-                if soup_colors
-                else "All Decks"
-            )
-            process_variant(
-                "Good Stuff (Soup)",
-                soup_deck,
-                get_sideboard(taken_cards, soup_deck),
-                soup_colors[:3] if soup_colors else ["All Decks"],
-                soup_arch_key,
-            )
 
         # Incomplete (land-padded) variants are only worth showing when there
         # is almost nothing else to offer.
@@ -517,30 +451,13 @@ def suggest_deck(
         _, top_data = final_list[0]
         deck = sixteen_land_version(top_data, metrics)
         if deck:
-            spells = [c for c in deck if "Land" not in c.get("types", [])]
             context = top_data["build_context"]
-            score, breakdown = context.score(deck, metrics)
-            active, identity, arch_key, variant = _variant_colors(
-                spells, context.colors, normalize_color_string("".join(context.colors)),
-                top_data["label_prefix"],
+            archetype, data = _describe(
+                deck, context, *context.score(deck, metrics),
+                top_data["label_prefix"], taken_cards, is_bo3,
             )
-            prefix = f"{variant}, 16 Lands"
-            record = estimate_record(score, is_bo3)
-            sixteen_lands = (
-                f"{arch_key} {prefix} [Est: {record}] (Power: {score:.0f})",
-                {
-                    **top_data,
-                    "label_prefix": prefix,
-                    "rating": score,
-                    "record": record,
-                    "deck_cards": deck,
-                    "sideboard_cards": get_sideboard(taken_cards, deck),
-                    "colors": active,
-                    "identity_colors": identity,
-                    "breakdown": breakdown,
-                    "stats": simulate_deck(deck, iterations=10000),
-                },
-            )
+            data["label_prefix"] += ", 16 Lands"
+            sixteen_lands = _label(archetype, data), data
 
         # The 16-land deck and the Safe Core have a place whatever else is shown.
         limit = MAX_DECKS - (1 if sixteen_lands else 0)
@@ -576,23 +493,10 @@ def suggest_deck(
         best_safe_idx = select_safe_deck_index(final_list)
 
         if best_safe_idx >= 0:
-            actual_best_safe = final_list[best_safe_idx]
-
-            old_label = actual_best_safe[0]
-            new_label = old_label.replace("Consistent", "🛡️ Safe Core")
-            if "🛡️" not in new_label:
-                parts = new_label.split(" ", 1)
-                new_label = (
-                    f"{parts[0]} 🛡️ Safe Core {parts[1]}"
-                    if len(parts) > 1
-                    else f"🛡️ Safe Core {new_label}"
-                )
-
-            actual_best_safe[1]["label_prefix"] = actual_best_safe[1][
-                "label_prefix"
-            ].replace("Consistent", "Safe Core")
-            updated_safe = (new_label, actual_best_safe[1])
-            final_list[best_safe_idx] = updated_safe
+            label, data = final_list[best_safe_idx]
+            archetype, number = named[label]
+            final_list[best_safe_idx] = _label(archetype, data, number, safe=True), data
+            data["label_prefix"] = data["label_prefix"].replace("Consistent", "Safe Core")
 
         # Next to the deck it varies, whatever its score: the score can't
         # compare land counts.
@@ -609,203 +513,3 @@ def suggest_deck(
         return {}
 
     return sorted_decks
-
-
-def build_variant_consistency(pool, colors, metrics, tier_data=None):
-    candidates = [
-        c
-        for c in pool
-        if is_castable(c, colors, strict=True) and "Land" not in c.get("types", [])
-    ]
-    candidates.sort(
-        key=lambda c: get_card_rating(c, colors, metrics, tier_data), reverse=True
-    )
-    spells, non_basic_lands = (
-        candidates[:23],
-        select_useful_lands(pool, colors, metrics),
-    )
-
-    total_lands_needed = 40 - len(spells)
-    if len(non_basic_lands) > total_lands_needed:
-        non_basic_lands.sort(
-            key=overall_win_rate,
-            reverse=True,
-        )
-        non_basic_lands = non_basic_lands[:total_lands_needed]
-
-    needed_basics = max(0, total_lands_needed - len(non_basic_lands))
-    basics = calculate_dynamic_mana_base(
-        spells, non_basic_lands, colors, forced_count=needed_basics
-    )
-    return stack_cards(spells + non_basic_lands + basics)
-
-
-def build_variant_greedy(pool, colors, metrics, tier_data=None):
-    global_mean, global_std = metrics.get_metrics("All Decks", constants.DATA_FIELD_GIHWR_ESTIMATE)
-    if global_mean == 0.0:
-        global_mean = 54.0
-    if global_std == 0.0:
-        global_std = 4.0
-
-    fixing_sources = count_fixing(pool)
-    splash_candidates, best_rating = [], global_mean - (global_std * 0.5)
-
-    for card in pool:
-        off_color = off_color_requirements(card, colors)
-        if not off_color or "Land" in card.get("types", []):
-            continue
-        rating = get_card_rating(card, ["All Decks"], metrics, tier_data)
-        # A one-color splash must satisfy every remaining symbol. A hybrid
-        # can supply either route; genuine {U}{R} gold has no one-color route.
-        for splash_col in constants.CARD_COLORS:
-            if not all(splash_col in options for options in off_color):
-                continue
-            total_fixing = fixing_sources.get(splash_col, 0)
-            # Two real sources: the old check added this same count twice
-            # against a threshold of 3.
-            if len(off_color) > 1 and not (
-                len(off_color) == 2 and get_functional_cmc(card) >= 5
-                and total_fixing >= 2
-            ):
-                continue
-            if rating > best_rating and total_fixing >= 1:
-                splash_candidates.append((card, splash_col, rating))
-
-    if not splash_candidates:
-        return None, ""
-
-    splash_candidates.sort(key=lambda x: x[2], reverse=True)
-    best_splash_col = splash_candidates[0][1]
-    # A splash is 2-3 cards depending on fixing, not a third color pillar.
-    # Filling thin main colors with unlimited splash cards produced "splash"
-    # decks with 6 off-color spells on 2 sources.
-    splash_cap = 3 if fixing_sources.get(best_splash_col, 0) >= 3 else 2
-    splash = [
-        (rating, True, card) for card, col, rating in splash_candidates if col == best_splash_col
-    ][:splash_cap]
-
-    # Splash cards compete with the pair's own on rating. They used to replace
-    # the 23rd spell, one of them, whether or not they were better.
-    rated = [
-        (get_card_rating(c, colors, metrics, tier_data), False, c)
-        for c in pool
-        if is_castable(c, colors, strict=True) and "Land" not in c.get("types", [])
-    ] + splash
-    rated.sort(key=lambda x: x[0], reverse=True)
-    chosen = rated[:23]
-    deck_spells = [card for _, _, card in chosen]
-    if len(deck_spells) < 20 or not any(is_splash for _, is_splash, _ in chosen):
-        # Even a capped splash can't make this pair a real deck, or no splash
-        # card is good enough to make it.
-        return None, ""
-
-    target_colors = colors + [best_splash_col]
-    non_basic_lands = select_useful_lands(pool, target_colors, metrics)
-
-    total_lands_needed = 40 - len(deck_spells)
-    if len(non_basic_lands) > total_lands_needed:
-        non_basic_lands.sort(
-            key=overall_win_rate,
-            reverse=True,
-        )
-        non_basic_lands = non_basic_lands[:total_lands_needed]
-
-    needed_basics = max(0, total_lands_needed - len(non_basic_lands))
-    basics = calculate_dynamic_mana_base(
-        deck_spells, non_basic_lands, target_colors, forced_count=needed_basics
-    )
-    return stack_cards(deck_spells + non_basic_lands + basics), best_splash_col
-
-
-def build_variant_curve(pool, colors, metrics, tier_data=None):
-    candidates = [
-        c
-        for c in pool
-        if is_castable(c, colors, strict=True) and "Land" not in c.get("types", [])
-    ]
-
-    def tempo_rating(card):
-        base = get_card_rating(card, colors, metrics, tier_data)
-        cmc = get_functional_cmc(card)
-        if cmc <= 2:
-            return base + 4.0
-        if cmc >= 5:
-            return base - 8.0
-        return base
-
-    candidates.sort(key=tempo_rating, reverse=True)
-    spells, non_basic_lands = (
-        candidates[:24],
-        select_useful_lands(pool, colors, metrics),
-    )
-
-    total_lands_needed = 40 - len(spells)
-    if len(non_basic_lands) > total_lands_needed:
-        non_basic_lands.sort(
-            key=overall_win_rate,
-            reverse=True,
-        )
-        non_basic_lands = non_basic_lands[:total_lands_needed]
-
-    needed_basics = max(0, total_lands_needed - len(non_basic_lands))
-    basics = calculate_dynamic_mana_base(
-        spells, non_basic_lands, colors, forced_count=needed_basics
-    )
-    return stack_cards(spells + non_basic_lands + basics)
-
-
-def build_variant_soup(pool, metrics, tier_data=None):
-    candidates = [c for c in pool if "Land" not in c.get("types", [])]
-
-    def soup_rating(card):
-        base, tags = (
-            get_card_rating(card, ["All Decks"], metrics, tier_data),
-            card.get("tags", []),
-        )
-        text, name = (
-            str(card.get("oracle_text", card.get("text", ""))).lower(),
-            str(card.get("name", "")).lower(),
-        )
-
-        is_fixer = "fixing_ramp" in tags or any(
-            fn in name for fn in constants.FIXING_NAMES
-        )
-        if not is_fixer:
-            universal_phrases = [
-                "any color",
-                "any one color",
-                "any type",
-                "chosen color",
-                "{w}, {u}, {b}, {r}, or {g}",
-                "search your library for a basic",
-                "create a treasure",
-                "treasure token",
-                "basic landcycling",
-            ]
-            if any(phrase in text for phrase in universal_phrases):
-                is_fixer = True
-        return base + 5.0 if is_fixer else base
-
-    candidates.sort(key=soup_rating, reverse=True)
-    spells = candidates[:23]
-    if not spells:
-        return None, []
-
-    soup_colors = get_strict_colors(spells)
-    if not soup_colors:
-        soup_colors = ["W", "U", "B", "R", "G"]
-    non_basic_lands = select_useful_lands(pool, soup_colors, metrics)
-
-    total_lands_needed = 40 - len(spells)
-    if len(non_basic_lands) > total_lands_needed:
-        non_basic_lands.sort(
-            key=overall_win_rate,
-            reverse=True,
-        )
-        non_basic_lands = non_basic_lands[:total_lands_needed]
-
-    needed_basics = max(0, total_lands_needed - len(non_basic_lands))
-    basics = calculate_dynamic_mana_base(
-        spells, non_basic_lands, soup_colors, forced_count=needed_basics
-    )
-    return stack_cards(spells + non_basic_lands + basics), soup_colors
