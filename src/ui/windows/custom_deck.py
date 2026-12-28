@@ -23,7 +23,8 @@ from src.card_logic import copy_deck, format_types_for_ui
 from src.deck import DECK_SIZE, Deck
 from src.ui.styles import Theme
 from src.ui.components import DynamicTreeviewManager, CardToolTip, AutoScrollbar
-from src.utils import bind_scroll, normalize_color_string
+from src.ui.scrolling import bind_scroll
+from src.utils import normalize_color_string
 
 
 class CustomDeckPanel(ttk.Frame):
@@ -243,8 +244,7 @@ class CustomDeckPanel(ttk.Frame):
                 self.stats_canvas_window, width=e.width
             ),
         )
-        bind_scroll(self.stats_canvas, self.stats_canvas.yview_scroll)
-        bind_scroll(self.stats_frame, self.stats_canvas.yview_scroll)
+        bind_scroll(self.stats_canvas)
 
         # 3. Sim & Hand Tab
         self.hand_tab = ttk.Frame(self.notebook, padding=Theme.scaled_val(15))
@@ -306,8 +306,7 @@ class CustomDeckPanel(ttk.Frame):
                 self.hand_canvas_window, width=e.width
             ),
         )
-        bind_scroll(self.hand_canvas, self.hand_canvas.yview_scroll)
-        bind_scroll(self.hand_container, self.hand_canvas.yview_scroll)
+        bind_scroll(self.hand_canvas)
 
         self.sim_outer_frame = ttk.Labelframe(
             self.hand_tab,
@@ -349,8 +348,7 @@ class CustomDeckPanel(ttk.Frame):
         )
         self.sim_canvas.bind("<Configure>", _on_sim_canvas_resize)
 
-        bind_scroll(self.sim_canvas, self.sim_canvas.yview_scroll)
-        bind_scroll(self.sim_frame, self.sim_canvas.yview_scroll)
+        bind_scroll(self.sim_canvas)
 
         self.sim_label = ttk.Label(
             self.sim_frame,

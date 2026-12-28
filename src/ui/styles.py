@@ -74,6 +74,73 @@ _safe_initialize_localities.__wrapped_original__ = _orig_initialize_localities
 msgs.initialize_localities = _safe_initialize_localities
 localization.initialize_localities = _safe_initialize_localities
 
+# --- SCROLLBAR THUMB: PAINT IT AND MAKE IT DRAGGABLE ---
+# ttkbootstrap builds the thumb from two cap images around a `field` element.
+# On Windows (Tk 8.6.15) the field paints nothing, which left two loose squares.
+# Tk also only drags elements whose name ends in "thumb", which none of the
+# three does, so the thumb ignored the mouse. Use one image element named
+# "thumb" instead. Patching the shared helper covers every variant, including
+# combobox popdowns.
+from ttkbootstrap.style.builders import scrollbar as tb_scrollbar
+from ttkbootstrap.style.layout import El, image_element
+
+# Logical pixels: an 8 px thumb with a 2 px margin that is easy to grab, and
+# long enough to hit in a table with hundreds of rows.
+tb_scrollbar._SCROLLBAR_THICKNESS = 12
+tb_scrollbar._SCROLLBAR_THUMB_INSET = 2
+tb_scrollbar._SCROLLBAR_MIN_THUMB = 32
+# ttk tiles the image's middle along the thumb: a longer one means fewer draws.
+_THUMB_IMAGE_LENGTH = 96
+
+
+def _scrollbar_thumb(
+    builder, ttk_style, orient, thumb, trough, *, thickness, inset, cap, rounded
+):
+    vertical = orient == "vertical"
+    if vertical:
+        size = (thickness, _THUMB_IMAGE_LENGTH)
+    else:
+        size = (_THUMB_IMAGE_LENGTH, thickness)
+
+    def image(color):
+        def draw(d, w, h):
+            # Flattened onto the trough color: drawing alpha is slow on X11.
+            d.rectangle((0, 0, w - 1, h - 1), fill=trough)
+            breadth = w if vertical else h
+            pad = round(breadth * inset / thickness)
+            if vertical:
+                box = (pad, 0, w - 1 - pad, h - 1)
+            else:
+                box = (0, pad, w - 1, h - 1 - pad)
+            # The thin variant (no inset) stays square; the rest are rounded.
+            radius = (breadth - 2 * pad) // 2 if inset else 0
+            d.rounded_rectangle(box, radius=radius, fill=color)
+
+        return builder.assets.image(
+            size, draw, "app-scrollbar-thumb", color, trough, orient, inset
+        )
+
+    cap_px = builder.style.scaling.logical(cap)
+    name = f"{ttk_style}.thumb"
+    image_element(
+        builder.style,
+        name,
+        default=image(thumb),
+        states={
+            "pressed": image(builder.pressed(thumb)),
+            "active": image(builder.active(thumb)),
+        },
+        sticky="nswe",
+        border=(0, cap_px) if vertical else (cap_px, 0),
+        padding=0,
+        # The minimum thumb length; otherwise the image length would be.
+        **{"height" if vertical else "width": 2 * cap_px},
+    )
+    return El(name, expand="1", sticky="nswe")
+
+
+tb_scrollbar._scrollbar_thumb = _scrollbar_thumb
+
 
 class Theme:
     # Incremented by apply(). Handlers registered through bind_theme_change

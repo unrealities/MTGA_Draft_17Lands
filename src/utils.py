@@ -552,26 +552,3 @@ def sanitize_card_name(name: str) -> str:
             name = name.replace(bad, good)
 
     return name
-
-
-def bind_scroll(widget, scroll_command):
-    """
-    Applies cross-platform mouse wheel bindings to a Tkinter widget.
-    Smoothly handles OS-specific Delta calculation quirks.
-    """
-    import sys
-
-    if sys.platform == "darwin":
-        widget.bind(
-            "<MouseWheel>", lambda e: scroll_command(-1 * e.delta, "units"), add="+"
-        )
-    elif sys.platform == "win32":
-        widget.bind(
-            "<MouseWheel>",
-            lambda e: scroll_command(-1 * (int(e.delta) // 120), "units"),
-            add="+",
-        )
-    else:
-        # Linux / X11
-        widget.bind("<Button-4>", lambda e: scroll_command(-1, "units"), add="+")
-        widget.bind("<Button-5>", lambda e: scroll_command(1, "units"), add="+")
