@@ -4,7 +4,21 @@
 
 This describes how the app scores today. Rules that were removed, and the tests behind that, are in this file's git history and the release notes. What the engine is missing, and what to test next, is in [Known Gaps and Open Questions](06-known-gaps.md).
 
-## 1. What's Left and What It's Worth
+## 1. Introduction
+
+### 1.1 Philosophy
+
+The v6.0 engine drafts a deck, not a pile of good cards. The question behind every pick is how much the card will help the deck you end up playing.
+
+Version 5.5 replaced fixed rules with a model that adapts to your draft. Version 6.0 takes that further. Older versions told you what a deck should look like: so many creatures, so many 2-drops, enough removal. This one builds the best deck your pool can make, with and without the card, and compares the two. What your deck needs comes out of that comparison instead of a checklist.
+
+- **Results come before rules of thumb.** Win rates from real games are the starting point. We test rules by simulating thousands of drafts, and drop most of those that don't lead to better decks, however sensible they sound.
+- **Power first, then colors.** Early on, the engine takes strong cards and leaves your colors open. As a color pair forms, it gives more weight to how cards do in that pair, and from Pack 2 it marks down cards you can't easily cast. It never locks you in: a new color can still take over if the cards are there.
+- **Your deck is the context.** The same card can be a great pick for one pool and a poor one for another, because part of its score is what it adds to the deck it would join.
+- **Simple beats clever.** A few parts do nearly all the work, and each one can be explained. More complex models predicted which finished decks win, but haven't been shown to draft better ones.
+- **Say what we don't know.** Estimates are labeled, the chance of a card coming back is shown but not scored, and what the engine can't see is [written down](06-known-gaps.md).
+
+### 1.2 What's left and what it's worth
 
 There are two scores:
 
