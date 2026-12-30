@@ -39,6 +39,15 @@ become zero during processing; compatible numeric strings and negative
 improvement values remain supported. A malformed row rejects the entire response
 before existing ratings or raw cache files are changed.
 
+**Average picks come from the last week.** After an `ALL_TIME` download, one more
+All Decks request with `LAST_WEEK` replaces each card's average pick (`ata`), here
+and in the server pipeline. How early cards go shifts during a set: three to five
+weeks in, the last week's average pick missed later picks by 0.20 on average (root
+mean square), the all-time one by 0.53. Win rates stay all-time, because one week
+has too few games. 17Lands leaves out the average pick of a card picked fewer than
+200 times in the week, and such a card keeps its all-time one. So does a card whose
+weekly value isn't a finite, positive number, and every card if the request fails. Other chosen periods are used as they are.
+
 ### B. Rate Limiting Strategy (CRITICAL)
 
 - **Cache Directory:** Store responses in `Temp/RawCache/`.

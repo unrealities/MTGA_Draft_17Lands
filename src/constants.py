@@ -485,6 +485,8 @@ TIME_PERIOD_OPTIONS = {
 TIME_PERIOD_LABELS = list(TIME_PERIOD_OPTIONS.keys())
 TIME_PERIOD_DEFAULT_LABEL = "All Time"
 TIME_PERIOD_DEFAULT = "ALL_TIME"
+# An all-time download takes its average picks (ATA) from this period.
+TIME_PERIOD_RECENT_PICKS = "LAST_WEEK"
 
 
 def time_period_value(label: str) -> str:

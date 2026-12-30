@@ -158,7 +158,7 @@ MTGA_Draft_17Lands features integrated support for downloading and using 17Lands
 
 This feature attempts to identify "Open Lanes" by analyzing the cards passed to you during the draft.
 
-- **How it works:** The tool scans every pack you see in **Pack 1** and **Pack 3**. It calculates a "Signal Score" for every card based on its quality (GIHWR) and how late you are seeing it compared to its Average Taken At (ATA).
+- **How it works:** The tool scans every pack you see in **Pack 1** and **Pack 3**. It calculates a "Signal Score" for every card based on its quality (GIHWR) and how late you are seeing it compared to its Average Taken At (ATA). All Time downloads use the ATA of the last week when 17Lands has one; other time periods use their own.
 - **The Table:** The "Open Lanes" bar chart in the sidebar sums up these scores. A High Score (20+) typically suggests a very open lane, meaning your neighbors are not drafting that color.
 
 ---

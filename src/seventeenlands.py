@@ -11,8 +11,8 @@ import logging
 import tempfile
 import math
 from typing import List, Dict, Any, Optional
-from src.utils import is_cache_stale, normalize_color_string, sanitize_card_name
-from src.constants import BASE_DIR
+from src.utils import average_pick, is_cache_stale, normalize_color_string, sanitize_card_name
+from src.constants import BASE_DIR, TIME_PERIOD_DEFAULT, TIME_PERIOD_RECENT_PICKS
 
 logger = logging.getLogger(__name__)
 
@@ -121,10 +121,41 @@ class Seventeenlands:
             if not from_cache:
                 time.sleep(1.5)
 
+        if time_period == TIME_PERIOD_DEFAULT and {"All", "All Decks"} & set(target_colors):
+            self._use_recent_picks(set_code, draft_format, user_group, master_card_map)
+
         if progress_callback:
             progress_callback("Finalizing Dataset...", 100)
 
         return master_card_map
+
+    def _use_recent_picks(
+        self, set_code: str, draft_format: str, user_group: str, card_map: Dict
+    ):
+        """Replaces the all-time average picks with last week's, in place.
+
+        How early cards go changes during a set, so last week's average pick
+        predicts the next picks much better. Win rates stay all-time: a single
+        week has too few games. 17Lands leaves out the average pick of a card
+        picked fewer than 200 times in the week; it keeps its all-time one, and
+        so does a card whose weekly one is invalid.
+        """
+        try:
+            recent, _ = self._fetch_archetype_with_cache(
+                set_code, draft_format, TIME_PERIOD_RECENT_PICKS, "All Decks", user_group
+            )
+        except (requests.RequestException, ValueError) as error:
+            logger.warning("Keeping all-time average picks: %s", error)
+            return
+        for card in recent:
+            stats = (
+                card_map.get(sanitize_card_name(card["name"]), {})
+                .get("deck_colors", {})
+                .get("All Decks")
+            )
+            pick = average_pick(card.get("avg_pick"))
+            if stats and pick:
+                stats["ata"] = pick
 
     def _fetch_archetype_with_cache(
         self,

@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timezone, timedelta
 from server import config
 from server.transform import parse_scryfall_types
-from src.utils import normalize_color_string
+from src.utils import average_pick, normalize_color_string
 
 logger = logging.getLogger(__name__)
 
@@ -262,7 +262,47 @@ def extract_17lands_data(
         except Exception as e:
             logger.warning(f"Failed to fetch {color} for {set_code}: {e}")
 
+    if time_period == config.TIME_PERIOD_ALL_TIME and archetype_data.get("All Decks"):
+        _use_recent_picks(
+            client, base_url, set_code, draft_format, user_group, archetype_data["All Decks"]
+        )
+
     return archetype_data
+
+
+def _use_recent_picks(
+    client, base_url: str, set_code: str, draft_format: str, user_group: str, all_decks: dict
+) -> None:
+    """Replace the all-time average picks with last week's, in place.
+
+    How early cards go changes during a set, so last week's average pick
+    predicts the next picks much better. Win rates stay all-time: a single week
+    has too few games. 17Lands leaves out the average pick of a card picked
+    fewer than 200 times in the week; it keeps its all-time one, and so does a
+    card whose weekly one is invalid.
+    """
+    params = {
+        "expansion": set_code,
+        "event_type": draft_format,
+        "time_period": config.TIME_PERIOD_LAST_WEEK,
+    }
+    if user_group != "All":
+        params["user_group"] = user_group.lower()
+
+    try:
+        payload = client.respectful_get(base_url, params=params).json()
+        data = payload.get("data") or [] if isinstance(payload, dict) else payload
+        recent = {
+            card.get("name", "").replace("///", "//"): average_pick(card.get("avg_pick"))
+            for card in data
+        }
+    except Exception as e:
+        logger.warning(f"Keeping all-time average picks for {set_code}: {e}")
+        return
+
+    for name, stats in all_decks.items():
+        if pick := recent.get(name):
+            stats["ata"] = pick
 
 
 def extract_color_ratings(
