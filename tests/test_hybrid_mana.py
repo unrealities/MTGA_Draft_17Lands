@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from src.advisor.builds import CONSISTENT, Build, build_variant_greedy
 from src.advisor.engine import DraftAdvisor
 from src.advisor.mana_base import calculate_dynamic_mana_base, is_castable, get_strict_colors
 from src.mana_cost import assign_mana_colors, mana_color_demand
@@ -82,11 +83,9 @@ def test_hybrid_only_color_cover_is_order_independent():
 def test_builder_does_not_label_or_penalize_a_hybrid_as_a_third_color(metrics, monkeypatch):
     pool = [spell(f"Red {i}", "{2}{R}", ["R"]) for i in range(19)]
     pool += [spell(f"Hybrid {i}", "{2}{G/U}", ["G", "U"]) for i in range(4)]
-    monkeypatch.setattr(db, "identify_top_pairs", lambda *a: [["R", "G"]])
-    monkeypatch.setattr(db, "build_variant_consistency", lambda *a: pool)
-    monkeypatch.setattr(db, "build_variant_curve", lambda *a: [])
-    monkeypatch.setattr(db, "build_variant_greedy", lambda *a: ([], None))
-    monkeypatch.setattr(db, "build_variant_soup", lambda *a: ([], []))
+    context = db.BuildContext(("R", "G"), (), len(pool))
+    build = Build(CONSISTENT, pool, context, *context.score(pool, metrics))
+    monkeypatch.setattr(db, "draft_builds", lambda *a: [build])
     monkeypatch.setattr(db, "simulate_deck", lambda *a, **kw: None)
     db.clear_deck_cache()
     try:
@@ -108,7 +107,7 @@ def test_greedy_builder_accepts_one_supported_hybrid_splash(metrics):
     pool += [spell("Hybrid bomb", "{2}{U/R}", ["U", "R"], wr=68.0)]
     pool += [{"name": "Red fixer", "types": ["Land"], "colors": ["R"],
               "tags": ["fixing_ramp"], "text": "{T}: Add {R}."}]
-    deck, splash = db.build_variant_greedy(pool, ["W", "G"], metrics)
+    deck, splash = build_variant_greedy(pool, ["W", "G"], metrics)
     assert splash == "R"
     assert any(c["name"] == "Hybrid bomb" for c in deck)
 
@@ -149,6 +148,6 @@ def test_greedy_never_splashes_two_off_color_symbols(metrics):
     pool += [spell("Red bomb", "{3}{R}{R}", ["R"], cmc=5, wr=68.0)]
     pool += [{"name": f"Red fixer {i}", "types": ["Land"], "colors": ["R"],
               "tags": ["fixing_ramp"], "text": "{T}: Add {R}."} for i in range(2)]
-    assert db.build_variant_greedy(pool, ["W", "G"], metrics) == (None, "")
+    assert build_variant_greedy(pool, ["W", "G"], metrics) == (None, "")
     pool[23] = spell("Red bomb", "{4}{R}", ["R"], cmc=5, wr=68.0)
-    assert db.build_variant_greedy(pool[:-1], ["W", "G"], metrics)[1] == "R"
+    assert build_variant_greedy(pool[:-1], ["W", "G"], metrics)[1] == "R"

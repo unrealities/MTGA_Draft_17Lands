@@ -138,6 +138,7 @@ def test_optimize_imported_soup_keeps_three_main_colors(mock_sim, monkeypatch):
     """Cutting one red card leaves three main colors and lowers Soup's Power.
     The same swap saves a splash penalty for a deck built with red as a splash.
     """
+    from src.advisor import builds
     from src.advisor import deck_builder as db
 
     pool = (
@@ -147,7 +148,7 @@ def test_optimize_imported_soup_keeps_three_main_colors(mock_sim, monkeypatch):
         + [spell("Artifact", 53.0, "{2}", colors=[])]
     )
     monkeypatch.setattr(db, "GLOBAL_DECK_CACHE", {})
-    monkeypatch.setattr(db, "identify_top_pairs", lambda *args: [])
+    monkeypatch.setattr(builds, "identify_top_pairs", lambda *args: [])
     soup, _sixteen_lands = db.suggest_deck(pool, METRICS, None).values()
     deck, sb = soup["deck_cards"], soup["sideboard_cards"]
     context = soup["build_context"]

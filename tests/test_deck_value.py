@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from src.advisor import deck_value
-from src.advisor.deck_builder import build_variant_soup, score_build
+from src.advisor.builds import build_variant_soup, score_build
 from src.advisor.deck_value import (
     DECK_SPELLS,
     make_fillers,
@@ -59,7 +59,7 @@ def test_fillers_fall_back_without_set_data():
 def test_pool_value_of_fillers_alone_is_their_soup_deck(metrics):
     fillers = make_fillers(DECK_SPELLS, metrics)
     deck, colors = build_variant_soup(fillers, metrics)
-    expected = score_build(deck, colors[:3] or ["All Decks"], DECK_SPELLS, metrics)
+    expected = score_build(deck, colors[:3], DECK_SPELLS, metrics)
     assert pool_value([], metrics, fillers) == pytest.approx(expected[0])
 
 
