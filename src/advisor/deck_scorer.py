@@ -7,7 +7,7 @@ from math import comb, exp
 
 from src import constants
 from src.advisor.mana_base import ManaSourceAnalyzer
-from src.card_utils import overall_win_rate, pair_win_rate
+from src.card_utils import overall_win_rate, pair_fit, pair_win_rate
 from src.utils import normalize_color_string
 from src.sealed_logic import HeuristicEvaluator
 
@@ -117,8 +117,8 @@ def identify_top_pairs(pool, metrics, tier_data=None):
 # domain payoffs and four fixing cards.
 BASE_SCORE = 75.0
 WEIGHTS = {
-    # Mean overall rating of the deck's spells, in standard deviations from the
-    # format mean.
+    # Mean rating of the deck's spells, in standard deviations from the format
+    # mean: the overall win rate, and part of the fit to the deck's color pair.
     "card_quality": 12.0,
     # The cost of colors beyond two, against a deck of two colors or fewer.
     # Two main colors (or one) and a splash: a base, and more for each spell
@@ -140,6 +140,12 @@ WEIGHTS = {
     # finished decks are never short.
     "missing_spells": -10.0,
 }
+
+# What a point of a card's fit to the deck's color pair (card_utils.pair_fit) is
+# worth, in points of its overall win rate. From how much drawing a card changed
+# the odds of winning, over 19 sets (experiments/2026-12-29-pair-value on fork
+# branch exp/combined-rating).
+PAIR_FIT_WEIGHT = 0.55
 
 # How each feature's adjustment is named in the deck's notes. Card quality is
 # the base of the score, so it gets no note.
@@ -186,13 +192,13 @@ def deck_features(
     )
 
     def rating(card):
-        # The card's overall win rate, whatever the deck's colors. A pair's
-        # rates also carry how well the pair does as a whole, and between
-        # builds of different pairs the score over-rewarded that. A card with
-        # no overall rate falls back to get_card_rating().
+        # The card's overall win rate, moved by how well it fits the deck's
+        # pair. The pair's own rate would also carry how well the pair does as
+        # a whole, and between builds of different pairs the score over-rewarded
+        # that. A card with no overall rate falls back to get_card_rating().
         overall = overall_win_rate(card)
         if overall > 30.0:
-            return overall
+            return overall + PAIR_FIT_WEIGHT * pair_fit(card, arch_key)
         return get_card_rating(card, [arch_key], metrics, tier_data)
 
     valid_ratings = [
