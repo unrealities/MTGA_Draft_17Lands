@@ -32,9 +32,9 @@ def get_resource_dir():
 BASE_DIR = get_base_dir()
 RESOURCE_DIR = get_resource_dir()
 
-APPLICATION_VERSION = "4.40"
+APPLICATION_VERSION = "4.41"
 OLD_APPLICATION_VERSION = "4.22"
-PREVIOUS_APPLICATION_VERSION = "0439"
+PREVIOUS_APPLICATION_VERSION = "0440"
 
 FONT_SANS_SERIF = "Arial"
 FONT_MONO_SPACE = "Courier"
@@ -489,6 +489,8 @@ TIME_PERIOD_OPTIONS = {
 TIME_PERIOD_LABELS = list(TIME_PERIOD_OPTIONS.keys())
 TIME_PERIOD_DEFAULT_LABEL = "All Time"
 TIME_PERIOD_DEFAULT = "ALL_TIME"
+# An all-time download takes its average picks (ATA) from this period.
+TIME_PERIOD_RECENT_PICKS = "LAST_WEEK"
 
 
 def time_period_value(label: str) -> str:

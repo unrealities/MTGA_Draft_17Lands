@@ -1,3 +1,12 @@
+===================== RELEASE NOTES 4.41 =====================
+* [Draft Advisor] Strong nonbasic lands now add to a card's value to the deck in one- and two-color decks. Ordinary duals, lands that fetch a basic and lands of colors your spells don't use still add nothing (JamesYouL2, #340). A land that makes any color keeps that credit when another of its abilities says "Activate only as a sorcery" (unrealities, #340).
+* [Draft Advisor] A card you can leave out of the deck no longer has a negative value to it, and empty slots count as average cards throughout the draft (JamesYouL2, #337).
+* [Datasets] All Time downloads take average picks from the last week, so Open Lanes follows how early cards go now. Win rates stay all-time, and a card without a valid weekly value keeps its all-time one (JamesYouL2, #338).
+* [Deck Builder] Auto-Optimize tries every rated card in the deck against every rated sideboard spell you can cast, instead of five against five (JamesYouL2, #339).
+* [Suggest Deck] The Soup build takes your best-rated spells without extra points for mana fixing (JamesYouL2, #342). Splash builds use simpler rules: up to three cards, each with one off-color mana symbol and a fixing source for it (JamesYouL2, #341).
+* [Interface] Scrollbars draw fully, can be dragged and scroll evenly with the wheel (Chopezzz, #336).
+* [Development] Suggest Deck and value to the deck share one list of builds (Chopezzz, #343). Added the records of four card synergy and deck score experiments that led to no app change (JamesYouL2, #344).
+
 ===================== RELEASE NOTES 4.40 =====================
 * [Startup] Faster log scans and deferred loading of simulation and network dependencies bring up the main window sooner. The dashboard shows download instructions when data is missing, Reload clears its overlay after an empty scan, and the splash screen closes before a startup error appears (Chopezzz, #334, #335).
 * [Startup] Closing on the welcome or waiting page preserves the pack table's divider. Older logs with carriage-return line endings still replay (unrealities, #334, #335).

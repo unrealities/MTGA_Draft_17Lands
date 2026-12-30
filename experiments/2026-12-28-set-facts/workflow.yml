@@ -1,0 +1,199 @@
+# experiments/2026-12-28-set-facts/PROTOCOL.md: the advisor with its deck value rated by
+# a fit on the set's own games. Runs on a push that changes this file on exp/set-facts.
+name: Set facts
+
+on:
+  push:
+    branches: [exp/set-facts]
+    paths: [.github/workflows/set-facts.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+
+env:
+  APP_SHA: 12fe15edb579d24976a7e6562be7aa84594155b7
+  SMOKE: ""        # "--smoke" deals the results at random (run 52386701158)
+  DRAFTS: "1000"
+  SALT: setfacts1
+  PARTS: "20"       # 5 blocks of 4
+  PYTHONHASHSEED: "0"
+  POETRY_REQUESTS_TIMEOUT: "90"
+  N: experiments/2026-12-28-set-facts
+  K: Tools/Experiments
+  SETS: LTR NEO EOE
+  FIRST_RUN: "52388754246"  # LTR and EOE; NEO replaces SNC (the protocol's amendment)
+  SNC_DATA: https://raw.githubusercontent.com/JamesYouL2/MTGA_Draft_17Lands/792ae333b2fba71eaa47269b8c416e9c4770087b/experiments/2026-11-15-flag-snc-ktk/datasets/SNC.json.gz
+
+jobs:
+  prep:
+    name: Games ${{ matrix.set }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        set: ["NEO"]
+    env:
+      SET: ${{ matrix.set }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.APP_SHA }}
+          path: app-copy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --retries 10 --timeout 60 poetry==2.4.1
+      - run: for i in 1 2 3; do poetry install --no-interaction && break || sleep 30; done
+      - run: poetry run python -m pytest -q $N/tests
+      - name: Sample drafts, build the rating halves, fit the set's games
+        run: |
+          at=https://data.17landscapes.com/analysis_data
+          get() { curl -fsSL --retry 5 --retry-all-errors -o "$1" "$2"; }
+          get drafts.csv.gz "$at/draft_data/draft_data_public.$SET.PremierDraft.csv.gz" & a=$!
+          get games.csv.gz "$at/game_data/game_data_public.$SET.PremierDraft.csv.gz" & b=$!
+          wait $a; wait $b
+          url="https://unrealities.github.io/MTGA_Draft_17Lands/${SET}_PremierDraft_All_Data.json.gz"
+          [ "$SET" = SNC ] && url="$SNC_DATA"
+          get dataset.json.gz "$url"
+          P="prep/$SET"; mkdir -p "$P"
+          poetry run python Tools/AdvisorReplay/sample.py --dump drafts.csv.gz --drafts "$DRAFTS" --salt "$SALT" --out "$P/drafts.json.gz" & a=$!
+          poetry run python $K/ratings.py --games games.csv.gz --dataset dataset.json.gz --out "$P/ratings_a.json.gz" "$P/ratings_b.json.gz" & b=$!
+          wait $a; wait $b
+          poetry run python $N/games_fit.py --src app-copy --set "$SET" --games games.csv.gz --drafts "$P/drafts.json.gz" \
+            --ratings "$P/ratings_a.json.gz" "$P/ratings_b.json.gz" --out "$P" | tee -a "$GITHUB_STEP_SUMMARY"
+          python - "$P" "$PARTS" <<'EOF'
+          import gzip, json, sys
+          folder, parts = sys.argv[1], int(sys.argv[2])
+          with gzip.open(f"{folder}/drafts.json.gz", "rt") as f:
+              d = json.load(f)
+          for i in range(parts):
+              with gzip.open(f"{folder}/part-{i}.json.gz", "wt") as f:
+                  json.dump(d[i::parts], f)
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prep-${{ matrix.set }}
+          path: prep/
+
+  build:
+    name: Draft ${{ matrix.set }} ${{ matrix.block }}
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        set: ["NEO"]
+        block: [0, 1, 2, 3, 4]
+    env:
+      SET: ${{ matrix.set }}
+      BLOCK: ${{ matrix.block }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.APP_SHA }}
+          path: app-copy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --retries 10 --timeout 60 poetry==2.4.1
+      - run: for i in 1 2 3; do poetry install --no-interaction && break || sleep 30; done
+      - uses: actions/download-artifact@v4
+        with:
+          name: prep-${{ matrix.set }}
+          path: prep
+      - name: Draft and grade with every arm
+        run: |
+          part() {
+            i=$(( BLOCK * 4 + $1 )); P="prep/$SET"; R="$P/ratings_a.json.gz $P/ratings_b.json.gz"
+            export SET_FITS="$PWD/$P/fits.json"
+            poetry run python $K/lab.py build --src app-copy --experiment $N/arms.py --units "$P/part-$i.json.gz" \
+              --ratings $R --set "$SET" --out "built/$SET-$i.json.gz"
+            poetry run python $K/lab.py grade --src app-copy --built "built/$SET-$i.json.gz" --ratings $R \
+              --out "graded/$SET-$i.json.gz"
+          }
+          export -f part
+          seq 0 3 | xargs -P 4 -I{} bash -eo pipefail -c 'part {}' | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: graded-${{ matrix.set }}-${{ matrix.block }}
+          path: graded/
+
+  read:
+    name: Read ${{ matrix.set }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        set: ["NEO"]
+    env:
+      SET: ${{ matrix.set }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.APP_SHA }}
+          path: app-copy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --retries 10 --timeout 60 poetry==2.4.1
+      - run: for i in 1 2 3; do poetry install --no-interaction && break || sleep 30; done
+      - uses: actions/download-artifact@v4
+        with:
+          name: prep-${{ matrix.set }}
+          path: prep
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: graded-${{ matrix.set }}-*
+          path: graded
+          merge-multiple: true
+      - run: |
+          poetry run python $N/set_read.py --src app-copy --set "$SET" --prep "prep/$SET" --graded graded/*.json.gz \
+            $SMOKE --out "read/$SET.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: read-${{ matrix.set }}
+          path: read/
+
+  report:
+    needs: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: read-*
+          path: read
+          merge-multiple: true
+      - name: LTR and EOE, from the first run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for s in LTR EOE; do gh run download "$FIRST_RUN" -R "$GITHUB_REPOSITORY" -n "read-$s" -D "read/$s"; done
+          find read -name '*.json'
+      - name: Checks, readings, verdict
+        run: |
+          mkdir -p out
+          status=0
+          python $N/set_report.py read --sets $SETS --drafts "$DRAFTS" --json out/report.json > out/report.md || status=$?
+          cat out/report.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: set-facts-report
+          path: out/
