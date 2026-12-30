@@ -1,0 +1,158 @@
+# experiments/2026-12-23-headroom-c-picks/PROTOCOL.md: the draft advisor with
+# judge C in place of the deck score inside value to the deck.
+# Runs on a push that changes this file on exp/headroom-c-picks.
+name: Headroom A, drafting for judge C
+
+on:
+  push:
+    branches: [exp/headroom-c-picks]
+    paths: [.github/workflows/headroom-c-picks.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+
+env:
+  APP_SHA: a2b353d21f6d0185c989d927943731e9b1977954
+  # The drafts and rating halves of the composition run, which used the first
+  # 1,000 drafts a set
+  PREP_RUN: "51207799580"
+  FIRST: "1000"
+  DRAFTS: "256"
+  PARTS: "4"
+  CHECK_DRAFTS: "5"
+  PYTHONHASHSEED: "0"
+  # PyPI downloads timed out in run 51388839775
+  POETRY_REQUESTS_TIMEOUT: "90"
+  N: experiments/2026-12-23-headroom-c-picks
+  F: experiments/2026-12-17-measurement/frozen
+  SETS: BLB DFT DMU DSK EOE FDN FIN FRA HOB KTK LTR MSH NEO OTJ SNC SOS TDM TLA TMT
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --retries 10 --timeout 60 poetry==2.4.1
+      - run: |
+          for i in 1 2 3 4 5; do poetry install --no-interaction && break; [ $i -lt 5 ] || exit 1; sleep 20; done
+          poetry run pip install --retries 10 --timeout 60 lightgbm==4.6.0
+      - run: poetry run python -m pytest -q $N/tests
+
+  sim:
+    name: ${{ matrix.head }} ${{ matrix.set }}
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        head: ["base", "no-curve", "c-value", "c-value-2", "gihwr-only"]
+        set: ["BLB", "DFT", "DMU", "DSK", "EOE", "FDN", "FIN", "FRA", "HOB", "KTK",
+              "LTR", "MSH", "NEO", "OTJ", "SNC", "SOS", "TDM", "TLA", "TMT"]
+    env:
+      SET: ${{ matrix.set }}
+      HEAD: ${{ matrix.head }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: JamesYouL2/MTGA_Draft_17Lands
+          ref: ${{ env.APP_SHA }}
+          path: copies/base
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --retries 10 --timeout 60 poetry==2.4.1
+      - run: |
+          for i in 1 2 3 4 5; do poetry install --no-interaction && break; [ $i -lt 5 ] || exit 1; sleep 20; done
+      - name: Build the head
+        run: |
+          if [ "$HEAD" != base ]; then
+            python $N/heads.py copies/base "copies/$HEAD" "$HEAD"
+            diff -ru copies/base/src "copies/$HEAD/src" || true
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: prep-${{ matrix.set }}
+          path: prep
+          run-id: ${{ env.PREP_RUN }}
+          github-token: ${{ github.token }}
+      - name: Score the drafters' picks and draft the packs
+        run: |
+          task() {
+            n=$(( DRAFTS / PARTS ))
+            common="--drafts prep/$SET/drafts.json.gz --dataset prep/$SET/ratings_a.json.gz --set $SET"
+            if [ "$1" = check ]; then
+              poetry run python $N/sim_replay.py --src copies/base $common --label "check-$HEAD" \
+                --first "$FIRST" --limit "$CHECK_DRAFTS" --out "out/$SET-check-$HEAD.json"
+            else
+              poetry run python $N/sim_replay.py --src "copies/$HEAD" $common --label "$HEAD" \
+                --first $(( FIRST + $1 * n )) --limit "$n" --out "out/$SET-$HEAD-$1.json"
+            fi
+          }
+          export -f task
+          { if [ "$HEAD" != base ]; then echo check; fi; seq 0 $(( PARTS - 1 )); } \
+            | xargs -P "$PARTS" -I{} bash -eo pipefail -c 'task {}' | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sim-${{ matrix.head }}-${{ matrix.set }}
+          path: out/
+
+  report:
+    needs: sim
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: JamesYouL2/MTGA_Draft_17Lands
+          ref: ${{ env.APP_SHA }}
+          path: copies/base
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --retries 10 --timeout 60 poetry==2.4.1
+      - run: |
+          for i in 1 2 3 4 5; do poetry install --no-interaction && break; [ $i -lt 5 ] || exit 1; sleep 20; done
+          poetry run pip install --retries 10 --timeout 60 lightgbm==4.6.0
+      # As in offcolor-436-report.yml: gh lists every artifact, and the run has
+      # more than 100.
+      - name: Download the ratings and simulations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$PREP_RUN" -R "$GITHUB_REPOSITORY" -p 'prep-*' -D prep
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p 'sim-*' -D results
+          for s in $SETS; do
+            for half in a b; do
+              [ -n "$(find prep -path "*/$s/ratings_$half.json.gz")" ] || { echo "no ratings: $s $half"; exit 1; }
+            done
+            for h in base no-curve c-value c-value-2 gihwr-only; do
+              [ "$(find results -name "$s-$h-[0-9].json" | wc -l)" = "$PARTS" ] || { echo "missing: $s $h"; exit 1; }
+            done
+          done
+      - name: Checks, readings, rules
+        run: |
+          mkdir -p out
+          status=0
+          poetry run python $N/headroom_report.py --results results --prep prep --src copies/base \
+            --judges $F/C.json $F/C+.json $F/D.json --sets $SETS --drafts "$DRAFTS" \
+            --json out/report.json > out/report.md || status=$?
+          cat out/report.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: headroom-c-picks-report
+          path: out/

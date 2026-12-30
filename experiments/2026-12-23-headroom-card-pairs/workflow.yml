@@ -1,0 +1,117 @@
+# experiments/2026-12-23-headroom-card-pairs/PROTOCOL.md: do card names and
+# pairs of cards predict wins beyond judge C, on held-out drafts of each set?
+# Runs on a push that changes this file on exp/headroom-card-pairs.
+name: Headroom B, card pairs
+
+on:
+  push:
+    branches: [exp/headroom-card-pairs]
+    paths: [.github/workflows/headroom-card-pairs.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+
+env:
+  # Phase 1's app copy and rating halves
+  APP_SHA: bb9b8bf82cdff58ec449825e0feec1068041958b
+  PREP_RUN: "47858854299"
+  DECKS: "240000"
+  PIP: --retries 10 --timeout 60 numpy==2.5.4 scipy==1.18.1 lightgbm==4.6.0 pydantic==2.14.1 requests==2.34.2 pytest
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  N: experiments/2026-12-23-headroom-card-pairs
+  M: experiments/2026-12-17-measurement
+  SETS: BLB DFT DMU DSK EOE FDN FIN FRA HOB KTK LTR MSH NEO OTJ SNC SOS TDM TLA TMT
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install $PIP
+      - run: python -m pytest -q -o addopts= $N/tests
+
+  fit:
+    name: ${{ matrix.set }}
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        set: ["BLB", "DFT", "DMU", "DSK", "EOE", "FDN", "FIN", "FRA", "HOB", "KTK",
+              "LTR", "MSH", "NEO", "OTJ", "SNC", "SOS", "TDM", "TLA", "TMT"]
+    env:
+      SET: ${{ matrix.set }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: unrealities/MTGA_Draft_17Lands
+          ref: ${{ env.APP_SHA }}
+          path: app-copy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install $PIP
+      - uses: actions/download-artifact@v4
+        with:
+          name: prep-${{ matrix.set }}
+          path: prep
+          run-id: ${{ env.PREP_RUN }}
+          github-token: ${{ github.token }}
+      - name: Sample decks and compute their facts
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o games.csv.gz \
+            "https://data.17landscapes.com/analysis_data/game_data/game_data_public.$SET.PremierDraft.csv.gz"
+          python $M/sample_games.py --games games.csv.gz --decks "$DECKS" --salt meas1 --out decks.json.gz \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          rm games.csv.gz
+          python $M/meas_features.py --src app-copy --decks decks.json.gz \
+            --a "prep/$SET/ratings_a.json.gz" --b "prep/$SET/ratings_b.json.gz" --set "$SET" \
+            --out "$SET.npz" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Fit cards and pairs
+        run: |
+          mkdir -p out
+          python $N/pairs_fit.py --features "$SET.npz" --decks decks.json.gz --judge $M/frozen/C.json \
+            --wire "prep/$SET/drafts.json.gz" --jobs 3 --out "out/$SET.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pairs-${{ matrix.set }}
+          path: out/
+
+  report:
+    needs: fit
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pairs-*
+          path: results
+      - name: Checks, readings, rules
+        run: |
+          mkdir -p out
+          status=0
+          python $N/pairs_report.py results --sets $SETS --json out/report.json > out/report.md || status=$?
+          cat out/report.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: headroom-card-pairs-report
+          path: out/
