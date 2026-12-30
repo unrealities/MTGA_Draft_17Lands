@@ -379,6 +379,20 @@ def _greedy_pool(main_g, main_b, splash_u):
     return pool
 
 
+def test_soup_takes_the_best_rated_spells_fixers_or_not(mock_metrics):
+    """A fixer used to get 5 points extra in this build."""
+    from src.card_logic import build_variant_soup
+
+    def spell(name, rate, text=""):
+        return {"name": name, "types": ["Creature"], "colors": ["G"], "cmc": 2, "mana_cost": "{1}{G}",
+                "text": text, "deck_colors": {"All Decks": {"gihwr": rate}}}
+
+    pool = [spell(f"Bear {i}", 56.0) for i in range(23)] + [spell("Fixer", 52.0, "Add one mana of any color.")]
+    deck, _ = build_variant_soup(pool, mock_metrics)
+    names = {c["name"] for c in deck}
+    assert "Fixer" not in names and "Bear 22" in names
+
+
 def test_greedy_splash_is_capped(mock_metrics):
     """Regression: with thin main colors the greedy builder filled the deck
     with every splash candidate (6 'splash' cards on 2 sources)."""

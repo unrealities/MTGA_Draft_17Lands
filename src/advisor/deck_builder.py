@@ -757,36 +757,9 @@ def build_variant_curve(pool, colors, metrics, tier_data=None):
 def build_variant_soup(pool, metrics, tier_data=None):
     candidates = [c for c in pool if "Land" not in c.get("types", [])]
 
-    def soup_rating(card):
-        base, tags = (
-            get_card_rating(card, ["All Decks"], metrics, tier_data),
-            card.get("tags", []),
-        )
-        text, name = (
-            str(card.get("oracle_text", card.get("text", ""))).lower(),
-            str(card.get("name", "")).lower(),
-        )
-
-        is_fixer = "fixing_ramp" in tags or any(
-            fn in name for fn in constants.FIXING_NAMES
-        )
-        if not is_fixer:
-            universal_phrases = [
-                "any color",
-                "any one color",
-                "any type",
-                "chosen color",
-                "{w}, {u}, {b}, {r}, or {g}",
-                "search your library for a basic",
-                "create a treasure",
-                "treasure token",
-                "basic landcycling",
-            ]
-            if any(phrase in text for phrase in universal_phrases):
-                is_fixer = True
-        return base + 5.0 if is_fixer else base
-
-    candidates.sort(key=soup_rating, reverse=True)
+    candidates.sort(
+        key=lambda c: get_card_rating(c, ["All Decks"], metrics, tier_data), reverse=True
+    )
     spells = candidates[:23]
     if not spells:
         return None, []
