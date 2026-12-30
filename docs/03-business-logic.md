@@ -34,13 +34,13 @@ They meet in **value to the deck**, which is how much a card raises the deck sco
 | **Value to the deck** | Weight 1 | +0.5 to +0.65 (before fit and strong lands) | It is the deck score | |
 | **Fit to the color pair** | Through value to the deck | about +0.3 | 0.55 per point | ±0.5 |
 | **Strong lands** | Through value to the deck | about +0.1 | Not counted | |
-| **Win rate in the pair** | In the base, once you have a pair | 0 to +0.1 | Not counted | |
-| **Standout** | 10 per standard deviation above the pack | about +0.05 | Not counted | |
+| **Win rate in the pair** | In the base, once you have a pair | about +0.08 | Not counted | |
+| **Standout** | 10 per standard deviation above the pack | 0 to +0.05 | Not counted | |
 | **Missing spells** | Through value to the deck | Not measured alone | −10 each | None in a finished deck |
 
 All impacts are points of game win rate, but the two columns measure different things:
 
-- **Impact on drafted decks:** how much better the advisor's decks are with the part than without it, in simulated drafts of 19 sets. The parts overlap, so don't add them up. Sources: [colors, value to the deck and pair win rate](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/lean-and-rarity/experiments/2026-12-29-lean-and-rarity/RESULTS.md), [fit](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-rating/experiments/2026-12-29-combined-rating/RESULTS.md), [strong lands](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/land-regrade/experiments/2026-12-29-land-regrade/RESULTS.md), [standout](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/standout/experiments/2026-12-29-standout/RESULTS.md).
+- **Impact on drafted decks:** how much better the advisor's decks are with the part than without it, in simulated drafts of 19 sets. The parts overlap, so don't add them up. Sources: [colors and value to the deck](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/lean-and-rarity/experiments/2026-12-29-lean-and-rarity/RESULTS.md), [fit](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-rating/experiments/2026-12-29-combined-rating/RESULTS.md), [strong lands](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/land-regrade/experiments/2026-12-29-land-regrade/RESULTS.md), [standout](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/standout/experiments/2026-12-29-standout/RESULTS.md), [fit, strong lands, pair win rate and standout together](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/open-questions/experiments/2026-12-30-open-questions/RESULTS.md).
 - **Impact on a deck:** how far the part typically moves one player's deck from another's in the same set (one standard deviation), over about 2.6 million decks in those sets, converted from deck score points.
 
 Neither score looks at the mana curve, the number of creatures or removal spells, or the number of lands.
