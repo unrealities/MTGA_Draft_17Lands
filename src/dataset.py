@@ -3,7 +3,7 @@ src/dataset.py
 Data storage and retrieval for card ratings.
 """
 
-from src.card_utils import add_win_rate_estimates
+from src.card_utils import add_win_rate_corrections, add_win_rate_estimates
 from src.utils import (
     Result,
     check_file_integrity,
@@ -314,6 +314,7 @@ class Dataset:
                     name_index[card_name] = card
                     id_index[card_name] = k
             add_win_rate_estimates(json_data["card_ratings"])
+            add_win_rate_corrections(json_data["card_ratings"])
 
         with self._resolution_lock:
             self._invalidate_resolution()

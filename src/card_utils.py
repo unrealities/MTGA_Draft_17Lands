@@ -23,6 +23,15 @@ ESTIMATE_AVERAGE_PICK = 4.5
 # Fitted on the same four sets.
 PAIR_RATE_GAMES = 1000.0
 
+# How much better a spell plays than its GIH win rate says, in points of that
+# rate, by color and rarity. A common of no color is the zero point. Blue's
+# rate is flattered by the players who draft it, and a rare's held back. Fitted
+# on 19 sets, on what drawing the card did to the odds of winning (fork branch
+# exp/lean-and-rarity, experiments/2026-12-29-lean-and-rarity).
+COLOR_CORRECTIONS = {"W": 0.65, "U": -0.05, "B": 0.41, "R": 1.32, "G": 0.85}
+GOLD_CORRECTION = 0.95
+RARITY_CORRECTIONS = {"uncommon": 0.39, "rare": 2.09, "mythic": 2.09}
+
 
 def add_win_rate_estimates(card_ratings: dict) -> None:
     """Estimate a win rate for the cards 17Lands doesn't rate yet, in place.
@@ -50,17 +59,55 @@ def add_win_rate_estimates(card_ratings: dict) -> None:
         stats[constants.DATA_FIELD_GIHWR_ESTIMATE] = round(mean + spread * sds, 2)
 
 
+def add_win_rate_corrections(card_ratings: dict) -> None:
+    """Store how far each rated spell's win rates move for its color and rarity.
+
+    The average spell, by games in hand, doesn't move, so spells keep their
+    place against lands. Lands, and cards without a win rate of their own, get
+    no correction: an estimate comes from the average pick, which already
+    favors rares.
+    """
+    moves = []
+    for card in card_ratings.values():
+        stats = card.get(constants.DATA_FIELD_DECK_COLORS, {}).get(
+            constants.FILTER_OPTION_ALL_DECKS, {}
+        )
+        stats.pop(constants.DATA_FIELD_GIHWR_CORRECTION, None)
+        types = card.get(constants.DATA_FIELD_TYPES) or []
+        games = _games_in_hand(stats)
+        if not stats.get(constants.DATA_FIELD_GIHWR) or not games or "Land" in types:
+            continue
+        colors = card.get(constants.DATA_FIELD_COLORS) or []
+        move = RARITY_CORRECTIONS.get(card.get(constants.DATA_FIELD_RARITY), 0.0)
+        if len(colors) > 1:
+            move += GOLD_CORRECTION
+        elif colors:
+            move += COLOR_CORRECTIONS.get(colors[0], 0.0)
+        moves.append((stats, move, games))
+    if not moves:
+        return
+    mean = sum(move * games for _, move, games in moves) / sum(g for *_, g in moves)
+    for stats, move, _ in moves:
+        stats[constants.DATA_FIELD_GIHWR_CORRECTION] = round(move - mean, 2)
+
+
+def _games_in_hand(stats: dict):
+    """Older datasets keep the count under "gih" instead of "samples"."""
+    games = stats.get("samples")
+    return stats.get(constants.DATA_FIELD_GIH) if games is None else games
+
+
 def overall_win_rate(card: dict) -> float:
-    """The card's GIH win rate over all decks, or the estimate of it while
-    17Lands shows none, or 0. For scoring; show users the 17Lands field."""
+    """The card's GIH win rate over all decks, corrected for its color and
+    rarity, or the estimate of it while 17Lands shows none, or 0. For scoring;
+    show users the 17Lands field."""
     stats = card.get(constants.DATA_FIELD_DECK_COLORS, {}).get(
         constants.FILTER_OPTION_ALL_DECKS, {}
     )
-    return float(
-        stats.get(constants.DATA_FIELD_GIHWR)
-        or stats.get(constants.DATA_FIELD_GIHWR_ESTIMATE)
-        or 0.0
-    )
+    rate = stats.get(constants.DATA_FIELD_GIHWR)
+    if rate:
+        return round(rate + stats.get(constants.DATA_FIELD_GIHWR_CORRECTION, 0.0), 2)
+    return float(stats.get(constants.DATA_FIELD_GIHWR_ESTIMATE) or 0.0)
 
 
 def pair_win_rate(card: dict, colors: str) -> float:
@@ -68,15 +115,18 @@ def pair_win_rate(card: dict, colors: str) -> float:
 
     With few games behind it a pair's rate is mostly luck, so it counts
     n / (n + PAIR_RATE_GAMES) for n games in hand, and the card's overall rate
-    counts for the rest. For scoring; show users the 17Lands field.
-    Older datasets keep the count under "gih" instead of "samples".
+    counts for the rest. Both carry the card's correction for color and rarity.
+    For scoring; show users the 17Lands field.
     """
-    stats = card.get(constants.DATA_FIELD_DECK_COLORS, {}).get(colors, {})
+    ratings = card.get(constants.DATA_FIELD_DECK_COLORS, {})
+    stats = ratings.get(colors, {})
     rate = float(stats.get(constants.DATA_FIELD_GIHWR) or 0.0)
+    if rate:
+        rate += ratings.get(constants.FILTER_OPTION_ALL_DECKS, {}).get(
+            constants.DATA_FIELD_GIHWR_CORRECTION, 0.0
+        )
     overall = overall_win_rate(card)
-    games = stats.get("samples")
-    if games is None:
-        games = stats.get(constants.DATA_FIELD_GIH)
+    games = _games_in_hand(stats)
     if not rate or not overall or games is None:
         return rate
     weight = games / (games + PAIR_RATE_GAMES)

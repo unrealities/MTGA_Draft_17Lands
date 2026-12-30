@@ -114,6 +114,9 @@ DATA_FIELD_ATA = "ata"
 # The advisor's estimate for a card 17Lands shows no win rate for yet. Not a
 # 17Lands number: read it with card_utils.overall_win_rate, never display it.
 DATA_FIELD_GIHWR_ESTIMATE = "gihwr_estimate"
+# How far the advisor moves a card's win rates for its color and rarity. Not a
+# 17Lands number: card_utils adds it when scoring, never display it.
+DATA_FIELD_GIHWR_CORRECTION = "gihwr_correction"
 DATA_FIELD_NGP = "ngp"
 DATA_FIELD_NGOH = "ngoh"
 DATA_FIELD_GIH = "gih"

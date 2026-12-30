@@ -42,6 +42,7 @@ type Card = {
       gih?: number // Legacy count
       ata?: number // Average pick
       gihwr_estimate?: number // All Decks scoring estimate
+      gihwr_correction?: number // All Decks: points scoring adds for color and rarity
     }
   }
 }
