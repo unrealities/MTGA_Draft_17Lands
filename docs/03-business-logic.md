@@ -1,28 +1,88 @@
-# Business Logic & Scoring Specification: "Compositional Brain" (v5.5 Pro)
+# Business Logic & Scoring Specification: "Compositional Brain" (v6.0)
 
-**Version:** 5.5 | **Architecture:** Pro-Tour Context Engine & Archetype Gravity
+**Engine version:** 6.0 (app 4.41, plus fit to the color pair) | **Architecture:** win rates, castability and value to the deck
 
-## 1. Introduction
+## 1. Current Setup
 
-The v5.5 Engine abandons rigid heuristics in favor of a fluid, context-aware model. It simulates high-level drafting by shifting its focus from global card quality to specific archetype performance as the draft progresses, while enforcing a sliding commitment curve to prevent late-draft indecision.
+The engine scores each card in a pack from its 17Lands win rate, whether you can cast it, and how much it adds to the best deck your pool can build. This section is the whole setup at a glance. Sections 2 to 10 give the details, and [section 14](#14-known-gaps-and-open-questions) lists what we know is missing.
+
+**What changed since 5.5:** most hand-set rules are gone: quotas for creatures, removal, 2-drops and fixing, the curve and synergy multipliers, the wheel and signal bonuses, and splash allowances. Where we tested removing them, decks came out about as good. Value to the deck took over their job. It now counts strong lands and how well a card fits the deck's color pair.
+
+### A. Pick score
+
+`score = (base + standout) × castability + value to the deck`
+
+| Part | Setting | Section |
+|---|---|---|
+| **Base** | 50 at the set's average GIH WR, plus 15 for each standard deviation above it. Uses the card's win rate in your color pair once you have one, and its overall rate before that. | 3 |
+| **Standout** | 10 for each standard deviation above the pack's average, if the card is more than 0.5 above it | 8 |
+| **Castability** | `1x` in your colors, and for every card in Pack 1. From Pack 2, `0.3x` off color, or `0.01x` for two or more off-color pips with fewer than two fixing cards. | 4 |
+| **Value to the deck** | How much the card raises the deck score of the pool's best quick build. Never below zero, then rescaled to the spread of the pack's scores (weight `1.0`). | 9 |
+
+### B. Deck score
+
+`75 + 12 × card quality + color adjustment − 2.5 per missing fixing card − 10 per missing spell`
+
+It ranks Suggest Deck's builds and drives Auto-Optimize, Sealed Studio and value to the deck. One deck score point is about 1.3 points of game win rate.
+
+| Part | Deck score | Game win rate |
+|---|---|---|
+| One card with a GIH WR 4 points higher (about 1 standard deviation) | +0.5 | +0.7 |
+| One card with 1 more point of fit to the deck's pair | +0.07 | +0.1 |
+| Splash | −1.5, and −0.4 per splash card | −1.9, and −0.5 per card |
+| Three main colors | −3.3 | −4.2 |
+| Four colors, or three and a splash | −5.0 | −6.3 |
+| Each missing fixing card, with three or more colors | −2.5 | −3.2 |
+| Each missing spell | −10 | −12.6 |
+
+The last two weights aren't fitted to game results. The fixing weight comes from which builds drafters chose, and the missing-spell weight is set by hand.
+
+### C. Where they agree and differ
+
+| | Pick score | Deck score |
+|---|---|---|
+| **Win rate** | The card's rate in your pair, once you have one | Overall rate, plus 0.55 × fit to the pair |
+| **Off-color cards** | Multiplied down from Pack 2 | A fixed price for a splash or an extra color |
+| **Compared with** | The other cards in the pack | The set's average card |
+| **Strong lands** | Through value to the deck | Not counted, except when working out value to the deck |
+
+Suggest Deck uses a third version to choose which cards go in a build: 70% pair rate and 30% overall. Rating cards one way in every step was tested, and it gained slightly less than fit in the deck score alone ([results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/one-rating/experiments/2026-12-29-one-rating/RESULTS.md)).
+
+Neither score looks at the mana curve, the number of creatures or removal spells, or the number of lands.
+
+### D. What each part is worth
+
+Points of game win rate from simulated drafts, each measured with the part and without it:
+
+| Part | Worth | Measured in |
+|---|---|---|
+| Castability, with the standout bonus | +1.4 to +1.7 | [ladder](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/lean-and-rarity/experiments/2026-12-29-lean-and-rarity/RESULTS.md) |
+| Value to the deck, before fit and strong lands | +0.5 to +0.65 | [ladder](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/lean-and-rarity/experiments/2026-12-29-lean-and-rarity/RESULTS.md) |
+| Fit to the color pair | about +0.3 | [combined rating](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-rating/experiments/2026-12-29-combined-rating/RESULTS.md) |
+| Strong lands | about +0.1 | section 9 |
+| Pair win rate in the base score | 0 to +0.1 | [ladder](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/lean-and-rarity/experiments/2026-12-29-lean-and-rarity/RESULTS.md) |
+| Standout bonus alone | about +0.05 | [standout](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/standout/experiments/2026-12-29-standout/RESULTS.md) |
+
+Everything adds to the overall GIH WR, so that has no number of its own. The parts come from different tests and overlap, so don't add them up.
 
 ---
 
-## 2. Lane Detection (Sunk Cost Evasion)
+## 2. Lane Detection
 
-The engine does not "lock in" colors based on the first few picks. It uses recency bias to ensure that recent high-quality picks outweigh early mistakes.
+The engine doesn't lock in colors from the first few picks. Every pick updates the weight of each color, and recent picks count more.
 
-- **Formula:** `Score = Base Z-Score * Recency Multiplier`
-- **Recency Multiplier:** Scales linearly from `1.0x` (Pick 1) up to `2.5x` (Current Pick).
-- **Effect:** If you pivot from Red to Blue in Pack 2, the "Gravity" of your Red picks decays rapidly, allowing the Advisor to suggest the correct Blue cards for your current UX reality.
+- **Weight:** each card in the pool adds `max(0.2, 1 + 2z) × recency` to each of its colors, where `z` is its GIH WR in standard deviations from the set's average. Cards more than one standard deviation below average add nothing.
+- **Recency:** from `1.0x` for the first card taken to almost `3.0x` for the latest.
+- **Up to 14 cards:** a color is a main color once its weight reaches 2.5.
+- **From 15 cards:** the two colors with the most spells are main colors, and so is any color with at least 15% of the color count.
+- **Your pair** is the two main colors with the most weight. With fewer than two main colors there is no pair yet, and cards are scored on their overall rate.
 
 ---
 
 ## 3. Archetype Gravity (Pair Performance)
 
-Instead of evaluating a card globally (e.g., its win rate across all 17Lands users), the engine identifies your leading "Color Pair" (e.g., Blue-Black/UB) and prioritizes data for that specific pairing.
+Once your pool has a color pair (section 2), the engine rates cards by how they do in that pair instead of over all decks.
 
-- **Gravity Logic:** The engine scores all 10 possible color pairs based on the weighted power of cards in your pool and the presence of "Gold" cards that reward specific pairs.
 - **Pair win rate.** The Advisor weights a card's rate in the leading pair by `n / (n + 1000)`, where `n` counts games in hand. The remaining weight goes to the overall rate. At 500 games the pair contributes one third, at 9,000 it contributes 90%. An explicit zero gives the pair no weight. Older datasets supply `gih` when `samples` is absent. Without either count or an overall rate the pair rate stays unchanged. A missing pair rate falls back to the overall rate. Suggest Deck uses the same adjusted pair rate when rating spells, with its existing 70% pair and 30% overall blend when both are available.
 - **Cards with no win rate yet:** 17Lands hides a card's win rate until it has 500 games in hand, so on a set's first day most cards have none. Such a card is scored at an estimate from its average pick: the format's mean plus 0.25 standard deviations for each pick it goes earlier than 4.5, or minus as much for each pick later. Lane detection, value to the deck and Suggest Deck use it too. Tables still show "-", and the card's reasons say **Win rate estimated from average pick**. In simulated drafts of 400 17Lands drafts in each of 15 sets, with first-day ratings, decks came out 1.4 win rate points better on the deck score and 1.7 on a second model of deck strength (standard error 0.4). From the second day on the difference was too small to tell from zero.
 - **Removed ramp (after 4.38):** The pair's edge over the overall rate used to be weighted 0.65 at a pack's first pick, rising to 1.3 at the 15th. In simulated drafts of 1,000 17Lands drafts in each of 19 sets, decks came out as good without the ramp: -0.004 win rate points on the deck score and -0.001 on a second model of deck strength.
@@ -251,3 +311,51 @@ with and without the sampled drafts' games. Its draft simulation lets each
 advisor pick from the logged packs, models wheel swaps, and uses the base scorer
 to grade both resulting decks. The simulation reports estimated game win rates
 under those assumptions. See the [AdvisorReplay guide](../Tools/AdvisorReplay/README.md).
+
+## 14. Known Gaps and Open Questions
+
+As of 2026-12-30. Results are points of game win rate, with the standard error in brackets. Most tests use two measures, and a change should pass both:
+
+- **Draw luck:** what drawing the deck's cards did to the odds of winning. Which cards you draw is luck, so a good player can't make a card look better than it is.
+- **Deck model:** a model of which finished decks win, fitted on real results. It knows the cards, colors and player, but drafters chose their decks, so it isn't an experiment.
+
+**Registered** means the question and the pass mark were written down before the test. **Exploratory** means we looked at the data first, so treat it as a lead.
+
+### A. Known gaps
+
+| Gap | What we know | Status |
+|---|---|---|
+| **Three-color decks** | The engine almost always drafts two colors. Fit to the pair adds about nothing in KTK, SNC and TDM. Players of equal skill win more with two colors there, but a version of the advisor kept to three colors did about as well or better in KTK and SNC: +0.5 and −0.1 on one deck model, +1.3 and +1.35 on another. It gained nothing in TDM. | Exploratory |
+| **GIH WR misjudges kinds of cards** | Blue looks better than it plays, because better players draft it. Red cards, gold cards and rares look worse. A correction by color and rarity gained +0.50 (0.08) on the deck model but only +0.08 (0.13) on draw luck, so it isn't in the app (#345). [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-rating/experiments/2026-12-29-combined-rating/RESULTS.md) | Registered, not confirmed |
+| **Which pair wins** | The engine follows the colors of your best cards, not which pairs win. At equal card quality, the pairs it ends in do about 1.0 point (0.1) worse than the ones players end in, in all 19 sets. | Exploratory |
+| **Creatures and removal** | Not counted. A deck score that counts them drafted decks worth +0.45 and +0.30 on real results, where both had to reach 0.30, and sets disagreed widely. [Results](../experiments/2026-12-23-headroom-results/RESULTS.md) | Registered, not settled |
+| **Synergy** | Not counted. Pairs of cards predicted wins slightly beyond the single cards, but under the pass mark. [Summary](../experiments/2026-12-23-headroom.md) | Registered, stopped |
+| **Number of lands** | Neither score can compare 16 lands with 17. The difference in real games was too small to settle, so Suggest Deck offers both. [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/deck-rules/experiments/2026-12-25-land-swap/RESULTS.md) | Not settled |
+| **Lands in decks of three or more colors** | The deck score only counts missing fixing. It can't tell a good land from an ordinary one. | Not tested in general |
+| **Other formats** | The weights and tests come from best-of-one Premier Draft with eight players. Traditional Draft, Pick-Two and Sealed use the same weights untested. | Not tested |
+
+### B. Open questions
+
+1. **Should the advisor draft three colors in some sets?** This is the largest lead. It needs a registered test in KTK, SNC and TDM.
+2. **Does the base score still need the pair's win rate?** It added 0 to +0.1, but that was measured without value to the deck. Fit now covers the same ground, so it may count twice. Test the engine with overall rates in the base score.
+3. **Do fit and strong lands add up?** Each was tested without the other.
+4. **Would a smaller color and rarity correction pass?** Only the full strength was tested. The amounts were also learned without counting fit, which overstates red cards, gold cards and rares.
+5. **Should the pair's own strength count when choosing colors?** The gap above suggests so, but nothing has been tried.
+6. **Is the standout bonus worth keeping?** It helps by about 0.05 points. The registered rule said to remove it as too small to matter; it is still in, because it is one line of code.
+
+### C. Tested and left out
+
+Don't retry these without new evidence.
+
+| Idea | Result |
+|---|---|
+| Marking down off-color cards in Pack 1 | No gain on any measure: −0.04 (0.04) on the deck model and −0.23 (0.04) on draw luck. [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/lean-and-rarity/experiments/2026-12-29-lean-and-rarity/RESULTS.md) |
+| Improvement when drawn and opening-hand win rate in the rating | On top of the color and rarity correction: −0.23 (0.18) on draw luck, +0.22 (0.13) on the deck model. [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-rating/experiments/2026-12-29-combined-rating/RESULTS.md) |
+| Counting three-color decks in fit | +0.09 (0.04) and +0.05 (0.05); not clearly better on both, even in KTK, SNC and TDM. [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-rating/experiments/2026-12-29-combined-rating/RESULTS.md) |
+| Fitting the deck score to each set | Not settled, and no sign that it works. [Results](../experiments/2026-12-28-set-facts/RESULTS.md) |
+| Reading signals about open colors | Pack 1 predicts 2% to 7% of how colors flow later, worth about 0.05 points. Exploratory. |
+| Rating empty deck slots below an average card | Drafts worse decks (section 9). |
+
+### D. How much is left
+
+An advisor that knew every pack in advance, and built the deck our models like best, gained +2.7 points on the deck models and +0.9 (0.4) on draw luck. That is a ceiling, because nobody can see future packs. Our guess is that about 1 point at most can still be reached. This was exploratory, and the models are least reliable for decks unlike the ones people play.

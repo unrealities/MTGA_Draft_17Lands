@@ -1,6 +1,6 @@
 """
 src/advisor/engine.py
-The "Compositional Brain" (v5.5 Pro-Tour Architecture)
+The "Compositional Brain" (v6.0). How it scores: docs/03-business-logic.md
 """
 
 import statistics
