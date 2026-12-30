@@ -75,6 +75,11 @@ def test_full_deck_suggestion_pipeline(sample_pool, mock_metrics):
     Consistency and Greedy deck variants.
     """
     config = Configuration()
+    # Three splashable cards: a deck that differs by fewer isn't shown. The bomb
+    # asks for two blue symbols in this pool, and such cards are never splashed.
+    bomb = next(c for c in sample_pool if c["name"] == "Dream Trawler")
+    bomb["mana_cost"] = "{5}{U}"
+    sample_pool += [{**bomb, "name": f"Air Elemental {i}"} for i in range(2)]
 
     # Run the massive function
     results = suggest_deck(sample_pool, mock_metrics, config, event_type="PremierDraft")
@@ -122,7 +127,7 @@ def test_deck_score_ignores_simulated_mana_rates(sample_pool, mock_metrics, monk
 def test_safe_core_is_labeled_but_not_moved_to_first(sample_pool, mock_metrics, monkeypatch):
     """Suggest Deck shows its decks in score order: the Safe Core deck keeps its
     label and place even when it rates close to a better three-color deck."""
-    from src.advisor import deck_builder
+    from src.advisor import builds, deck_builder
 
     def score(deck, colors, pool_size, metrics, splash=(), tier_data=None):
         # Gruul splashing the blue bomb (three identity colors) rates highest;
@@ -134,7 +139,7 @@ def test_safe_core_is_labeled_but_not_moved_to_first(sample_pool, mock_metrics, 
             return (80.0 if "Dream Trawler" in names else 77.0), ""
         return 60.0, ""
 
-    monkeypatch.setattr(deck_builder, "score_build", score)
+    monkeypatch.setattr(builds, "score_build", score)
     deck_builder.clear_deck_cache()
     try:
         decks = suggest_deck(sample_pool, mock_metrics, Configuration())
@@ -332,6 +337,21 @@ def test_safe_deck_none_when_all_soupy():
     assert select_safe_deck_index(final_list) == -1
 
 
+def _suggest_these(monkeypatch, decks):
+    """Make these (main deck, deck score) pairs the builds of any pool. Each keeps its
+    score when it is scored again, as the 16-land version of it is."""
+    from src.advisor import deck_builder
+    from src.advisor.builds import CONSISTENT, Build, BuildContext
+
+    class FixedScore(BuildContext):
+        def score(self, deck, metrics, tier_data=None):
+            return next(score for main, score in decks if main[0] == deck[0]), ""
+
+    context = FixedScore(("R", "G"), (), 42)
+    builds = [Build(CONSISTENT, main, context, score, "") for main, score in decks]
+    monkeypatch.setattr(deck_builder, "draft_builds", lambda *a: builds)
+
+
 def _greedy_pool(main_g, main_b, splash_u):
     """Pool with castable GB main spells, strong mono-U splash candidates, and
     one GU dual so the splash is mechanically enabled."""
@@ -379,6 +399,20 @@ def _greedy_pool(main_g, main_b, splash_u):
     return pool
 
 
+def test_soup_takes_the_best_rated_spells_fixers_or_not(mock_metrics):
+    """A fixer used to get 5 points extra in this build."""
+    from src.card_logic import build_variant_soup
+
+    def spell(name, rate, text=""):
+        return {"name": name, "types": ["Creature"], "colors": ["G"], "cmc": 2, "mana_cost": "{1}{G}",
+                "text": text, "deck_colors": {"All Decks": {"gihwr": rate}}}
+
+    pool = [spell(f"Bear {i}", 56.0) for i in range(23)] + [spell("Fixer", 52.0, "Add one mana of any color.")]
+    deck, _ = build_variant_soup(pool, mock_metrics)
+    names = {c["name"] for c in deck}
+    assert "Fixer" not in names and "Bear 22" in names
+
+
 def test_greedy_splash_is_capped(mock_metrics):
     """Regression: with thin main colors the greedy builder filled the deck
     with every splash candidate (6 'splash' cards on 2 sources)."""
@@ -394,7 +428,7 @@ def test_greedy_splash_is_capped(mock_metrics):
         for c in deck
         if c.get("colors") == ["U"] and "Land" not in c.get("types", [])
     )
-    assert u_spells <= 2, f"Splash not capped: {u_spells} blue spells"
+    assert u_spells == 3, f"Splash not capped: {u_spells} blue spells"
 
 
 def _blue_spells(deck):
@@ -408,7 +442,7 @@ def test_splash_cards_must_rate_above_the_pairs_own(mock_metrics):
 
     pool = _greedy_pool(main_g=13, main_b=13, splash_u=6)  # blue 62%, the rest 56%
     deck, color = build_variant_greedy(pool, ["B", "G"], mock_metrics)
-    assert color == "U" and _blue_spells(deck) == 2
+    assert color == "U" and _blue_spells(deck) == 3
 
     for card in pool:
         if card["colors"] == ["U"]:
@@ -416,15 +450,16 @@ def test_splash_cards_must_rate_above_the_pairs_own(mock_metrics):
     assert build_variant_greedy(pool, ["B", "G"], mock_metrics) == (None, "")
 
 
-def test_greedy_skips_unsupported_pair_instead_of_over_splashing(mock_metrics):
-    """If the main colors can't reach ~20 spells even with a capped splash,
-    the pair isn't a real deck — skip it rather than over-splash."""
+def test_a_thin_pair_is_not_filled_with_splash_cards(mock_metrics):
+    """14 playables and 3 splash cards: the deck stays short, and its score says so."""
+    from src.advisor.builds import score_build
     from src.card_logic import build_variant_greedy
 
     pool = _greedy_pool(main_g=7, main_b=7, splash_u=6)
-    deck, splash_col = build_variant_greedy(pool, ["B", "G"], mock_metrics)
-
-    assert deck is None
+    deck, color = build_variant_greedy(pool, ["B", "G"], mock_metrics)
+    assert color == "U" and _blue_spells(deck) == 3
+    score, notes = score_build(deck, ["B", "G", "U"], 42, mock_metrics, splash=["U"])
+    assert "Incomplete Deck" in notes and score < 75.0
 
 
 def test_decks_with_the_same_label_are_all_kept(sample_pool, mock_metrics, monkeypatch):
@@ -441,17 +476,9 @@ def test_decks_with_the_same_label_are_all_kept(sample_pool, mock_metrics, monke
         return spells + [{"name": "Mountain", "types": ["Basic", "Land"], "count": 17}]
 
     scores = {"Best": 84.0, "First": 79.7, "Second": 80.3}
-    decks = iter([deck(name) for name in scores])
-    monkeypatch.setattr(deck_builder, "identify_top_pairs", lambda *a: [["R", "G"]] * 3)
-    monkeypatch.setattr(deck_builder, "build_variant_consistency", lambda *a: next(decks))
-    monkeypatch.setattr(deck_builder, "build_variant_greedy", lambda *a: (None, ""))
-    monkeypatch.setattr(deck_builder, "build_variant_soup", lambda *a: (None, []))
+    _suggest_these(monkeypatch, [(deck(name), score) for name, score in scores.items()])
     monkeypatch.setattr(deck_builder, "simulate_deck", lambda *a, **kw: {})
     monkeypatch.setattr(deck_builder, "estimate_record", lambda *a: "5-3")
-    monkeypatch.setattr(
-        deck_builder, "score_build",
-        lambda d, *a, **kw: (scores[d[0]["name"].rsplit(" ", 1)[0]], ""),
-    )
     updates = []
     deck_builder.clear_deck_cache()
     try:
@@ -489,13 +516,8 @@ def _shown(monkeypatch, pool, metrics, powers, safe=None, sixteen=True):
                  "cmc": 2, "mana_cost": "{1}{%s}" % colors[k % len(colors)]} for k in range(23)
                 ] + [{"name": "Mountain", "types": ["Basic", "Land"], "count": 17}]
 
-    decks = iter([deck(i) for i in range(len(powers))])
-    monkeypatch.setattr(deck_builder, "identify_top_pairs", lambda *a: [["R", "G"]] * len(powers))
-    monkeypatch.setattr(deck_builder, "build_variant_consistency", lambda *a: next(decks))
-    monkeypatch.setattr(deck_builder, "build_variant_greedy", lambda *a: (None, ""))
-    monkeypatch.setattr(deck_builder, "build_variant_soup", lambda *a: (None, []))
+    _suggest_these(monkeypatch, [(deck(i), power) for i, power in enumerate(powers)])
     monkeypatch.setattr(deck_builder, "simulate_deck", lambda *a, **kw: {})
-    monkeypatch.setattr(deck_builder, "score_build", lambda d, *a, **kw: (powers[int(d[0]["name"].split()[1])], ""))
     if not sixteen:
         monkeypatch.setattr(deck_builder, "sixteen_land_version", lambda *a: None)
     else:

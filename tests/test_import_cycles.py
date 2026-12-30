@@ -21,7 +21,9 @@ MODULES = [
     "src.advisor.mana_base",
     "src.advisor.simulator",
     "src.advisor.deck_scorer",
+    "src.advisor.builds",
     "src.advisor.deck_builder",
+    "src.advisor.deck_value",
     "src.advisor.engine",
     "src.card_logic",
 ]
