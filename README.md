@@ -205,6 +205,7 @@ For developers looking to contribute, fork, or understand the architecture of th
 - `03-business-logic.md`
 - `04-external-integrations.md`
 - `05-server-etl-pipeline.md`
+- `06-known-gaps.md`
 - [Hybrid mana payment rules and simulator limitations](docs/hybrid-mana.md)
 
 The deck score's weights are fit to 17Lands game results with the scripts in
