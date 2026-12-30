@@ -641,34 +641,22 @@ def build_variant_consistency(pool, colors, metrics, tier_data=None):
 
 
 def build_variant_greedy(pool, colors, metrics, tier_data=None):
-    global_mean, global_std = metrics.get_metrics("All Decks", constants.DATA_FIELD_GIHWR_ESTIMATE)
-    if global_mean == 0.0:
-        global_mean = 54.0
-    if global_std == 0.0:
-        global_std = 4.0
-
     fixing_sources = count_fixing(pool)
-    splash_candidates, best_rating = [], global_mean - (global_std * 0.5)
+    splash_candidates = []
 
     for card in pool:
         off_color = off_color_requirements(card, colors)
-        if not off_color or "Land" in card.get("types", []):
+        # Two off-color symbols ask for more sources than a splash has.
+        if len(off_color) != 1 or "Land" in card.get("types", []):
             continue
         rating = get_card_rating(card, ["All Decks"], metrics, tier_data)
-        # A one-color splash must satisfy every remaining symbol. A hybrid
-        # can supply either route; genuine {U}{R} gold has no one-color route.
+        # A hybrid symbol can be paid in either of its colors.
         for splash_col in constants.CARD_COLORS:
-            if not all(splash_col in options for options in off_color):
-                continue
-            total_fixing = fixing_sources.get(splash_col, 0)
-            # Two real sources: the old check added this same count twice
-            # against a threshold of 3.
-            if len(off_color) > 1 and not (
-                len(off_color) == 2 and get_functional_cmc(card) >= 5
-                and total_fixing >= 2
+            if (
+                splash_col in off_color[0]
+                and rating > 0.0
+                and fixing_sources.get(splash_col, 0) >= 1
             ):
-                continue
-            if rating > best_rating and total_fixing >= 1:
                 splash_candidates.append((card, splash_col, rating))
 
     if not splash_candidates:
@@ -676,13 +664,12 @@ def build_variant_greedy(pool, colors, metrics, tier_data=None):
 
     splash_candidates.sort(key=lambda x: x[2], reverse=True)
     best_splash_col = splash_candidates[0][1]
-    # A splash is 2-3 cards depending on fixing, not a third color pillar.
-    # Filling thin main colors with unlimited splash cards produced "splash"
-    # decks with 6 off-color spells on 2 sources.
-    splash_cap = 3 if fixing_sources.get(best_splash_col, 0) >= 3 else 2
+    # A splash is at most 3 cards, not a third color pillar. Filling thin main
+    # colors with unlimited splash cards produced "splash" decks with 6
+    # off-color spells on 2 sources.
     splash = [
         (rating, True, card) for card, col, rating in splash_candidates if col == best_splash_col
-    ][:splash_cap]
+    ][:3]
 
     # Splash cards compete with the pair's own on rating. They used to replace
     # the 23rd spell, one of them, whether or not they were better.
@@ -694,9 +681,7 @@ def build_variant_greedy(pool, colors, metrics, tier_data=None):
     rated.sort(key=lambda x: x[0], reverse=True)
     chosen = rated[:23]
     deck_spells = [card for _, _, card in chosen]
-    if len(deck_spells) < 20 or not any(is_splash for _, is_splash, _ in chosen):
-        # Even a capped splash can't make this pair a real deck, or no splash
-        # card is good enough to make it.
+    if not any(is_splash for _, is_splash, _ in chosen):
         return None, ""
 
     target_colors = colors + [best_splash_col]

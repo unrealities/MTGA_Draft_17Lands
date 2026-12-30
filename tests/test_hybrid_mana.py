@@ -144,10 +144,11 @@ def test_optional_symbols_still_ask_for_sources_of_a_deck_color(cost):
     assert lands["Island"] > 0 and lands["Plains"] > 0
 
 
-def test_greedy_double_pip_splash_needs_two_sources(metrics):
+def test_greedy_never_splashes_two_off_color_symbols(metrics):
     pool = [spell(f"Green {i}", "{2}{G}", ["G"], wr=56.0) for i in range(23)]
     pool += [spell("Red bomb", "{3}{R}{R}", ["R"], cmc=5, wr=68.0)]
     pool += [{"name": f"Red fixer {i}", "types": ["Land"], "colors": ["R"],
               "tags": ["fixing_ramp"], "text": "{T}: Add {R}."} for i in range(2)]
-    assert db.build_variant_greedy(pool, ["W", "G"], metrics)[1] == "R"
-    assert db.build_variant_greedy(pool[:-1], ["W", "G"], metrics)[1] == ""
+    assert db.build_variant_greedy(pool, ["W", "G"], metrics) == (None, "")
+    pool[23] = spell("Red bomb", "{4}{R}", ["R"], cmc=5, wr=68.0)
+    assert db.build_variant_greedy(pool[:-1], ["W", "G"], metrics)[1] == "R"

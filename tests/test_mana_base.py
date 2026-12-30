@@ -177,11 +177,10 @@ def mock_metrics():
     return metrics
 
 
-def test_greedy_double_pip_bomb_splash(mock_metrics):
+def test_greedy_never_splashes_a_double_pip_bomb(mock_metrics):
     """
-    Simulates a WB deck attempting to splash a 3UU Bomb.
-    Without fixing, the builder should reject it.
-    With heavy fixing (Treasures/Duals), the builder should allow it and the MC should pass.
+    A WB deck doesn't splash a 4UU bomb, with or without fixing. With fixing it
+    splashes the same card at 5U.
     """
     # Base WB Pool
     pool = [
@@ -258,18 +257,11 @@ def test_greedy_double_pip_bomb_splash(mock_metrics):
         ]
     )
 
-    greedy_deck_fix, splash_color_fix = build_variant_greedy(
-        pool, ["W", "B"], mock_metrics
-    )
+    assert build_variant_greedy(pool, ["W", "B"], mock_metrics) == (None, "")
 
-    assert splash_color_fix == "U", (
-        "Should actively embrace the 3UU bomb when fixing is heavy."
-    )
-
-    # Verify the Monte Carlo actually accepts the treasure dork as a valid mana source
-    stats = simulate_deck(greedy_deck_fix, iterations=500)
-
-    # Because we have duals and treasure dorks, our cast_t2 and cast_t3 rates for the core WB deck should remain relatively high despite the U splash!
-    assert stats["cast_t2"] > 40.0, (
-        "Core WB velocity destroyed by splash! Auto-Lands allocated basics poorly."
-    )
+    # SCENARIO 3: The same card with one blue symbol.
+    pool[20]["mana_cost"] = "{5}{U}"
+    deck, color = build_variant_greedy(pool, ["W", "B"], mock_metrics)
+    assert color == "U" and any(c["name"] == "Dream Trawler Level Bomb" for c in deck)
+    # The duals and the Treasure maker keep the white and black cards castable.
+    assert simulate_deck(deck, iterations=500)["cast_t2"] > 40.0
