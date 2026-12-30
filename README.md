@@ -2,7 +2,7 @@
 
 Magic: The Gathering Arena draft tool that utilizes 17Lands data.
 
-**Version 4.40.** Launch faster, compare up to five suggested decks, and try a 16-land build when a suitable extra spell is available. The Draft Advisor now accounts for how many games support each pair's win rate. See the [release notes](release_notes.txt).
+**Version 4.41.** The Draft Advisor counts what strong lands add to your deck, and Open Lanes follows how early cards went in the last week. Auto-Optimize tries every rated swap, and scrollbars drag and scroll properly. See the [release notes](release_notes.txt).
 
 **This application will automatically support new sets as soon as the sets are released on Arena _and_ the data is available on the [17Lands card ratings](https://www.17lands.com/card_ratings) page.**
 

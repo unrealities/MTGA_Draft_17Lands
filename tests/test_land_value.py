@@ -109,3 +109,18 @@ def test_basics_and_spells_get_nothing(changes):
 def test_missing_text_and_stats_are_harmless():
     bare = {"name": "Odd Land", "types": ["Land"], "oracle_text": None}
     assert strong_land_points(bare, ["W"]) == pytest.approx(0.022)
+
+
+def test_a_limit_on_another_ability_does_not_hide_the_colors_a_land_makes():
+    any_color = "{T}: Add one mana of any color."
+    sorcery = "\n{4}, {T}: Draw a card. Activate only as a sorcery."
+    fixer = strong_land_points(land(any_color + sorcery, 4.0), ["W", "U"])
+    assert fixer == strong_land_points(land(any_color, 4.0), ["W", "U"])
+    assert fixer == pytest.approx(0.177 + 0.114 * (4.0 - 0.74) - 0.20)
+
+
+def test_mana_of_any_color_with_a_spending_limit_counts_as_colorless():
+    limited = "{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast creature spells."
+    assert strong_land_points(land(limited, 4.0), ["W", "U"]) == strong_land_points(
+        land(UTILITY, 4.0), ["W", "U"]
+    )

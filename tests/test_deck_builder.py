@@ -452,7 +452,7 @@ def test_splash_cards_must_rate_above_the_pairs_own(mock_metrics):
 
 def test_a_thin_pair_is_not_filled_with_splash_cards(mock_metrics):
     """14 playables and 3 splash cards: the deck stays short, and its score says so."""
-    from src.advisor.deck_builder import score_build
+    from src.advisor.builds import score_build
     from src.card_logic import build_variant_greedy
 
     pool = _greedy_pool(main_g=7, main_b=7, splash_u=6)

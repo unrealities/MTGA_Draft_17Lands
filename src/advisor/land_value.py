@@ -59,14 +59,18 @@ def _land_colors(card):
     """(the colors a land makes or fetches, whether it fetches)."""
     text = str(card.get("oracle_text", card.get("text", "")) or "")
     colors, fetches = set(), False
-    for clause in re.split(r"[\n.]", text):
+    # "Spend this mana only on ..." doesn't fix a deck's colors. The limit counts for
+    # the ability it is in: another one can say "Activate only as a sorcery".
+    clauses = [
+        (clause, re.search(r"\bonly\b", ability, re.I))
+        for ability in text.split("\n")
+        for clause in ability.split(".")
+    ]
+    for clause, limited in clauses:
         added = re.split(r"\badd\b", clause, maxsplit=1, flags=re.I)
         if len(added) > 1:
             colors.update(re.findall(r"\{([WUBRG])\}", added[1]))
-            # "Spend this mana only on ..." doesn't fix a deck's colors.
-            if "only" not in text and re.search(
-                r"any (one )?color|any type", clause, re.I
-            ):
+            if not limited and re.search(r"any (one )?color|any type", clause, re.I):
                 colors.update(constants.CARD_COLORS)
         if re.search(r"search your library", clause, re.I):
             named = {
