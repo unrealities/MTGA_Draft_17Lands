@@ -126,3 +126,57 @@ def test_tier_grade_contributes_to_deck_value_when_card_lacks_data(metrics):
     tier.ratings = {"New Rare": MagicMock(rating="A+")}
     values = marginal_values([rare], pool, metrics, {"expert": tier})
     assert values["New Rare"] > 0
+
+
+TEMPLE = {
+    "name": "Temple",
+    "types": ["Land"],
+    "colors": ["W"],
+    "mana_cost": "",
+    "cmc": 0,
+    "tags": [],
+    "oracle_text": "{T}: Add {W}.\n{3}{W}, {T}: Put a +1/+1 counter on each creature you control.",
+    "deck_colors": {"All Decks": {"gihwr": 60.0, "iwd": 6.0}},
+}
+
+
+def test_a_strong_land_adds_its_points_to_the_deck(metrics):
+    pool = pool_of(["W"], 12) + pool_of(["U"], 11)
+    ordinary = {**TEMPLE, "name": "Plain Land", "deck_colors": {"All Decks": {"gihwr": 60.0, "iwd": 0.0}}}
+    values = marginal_values([TEMPLE, ordinary], pool, metrics)
+    points = deck_value.strong_land_points(TEMPLE, ["W", "U"])
+    assert points > 1
+    assert values["Temple"] == pytest.approx(0.80 * points)
+    assert values["Plain Land"] == pytest.approx(0.0)
+
+
+def test_only_lands_a_mono_colored_pool_can_use_add_value(metrics):
+    """The quick builders also try white with a second color, and put a land of
+    that color in the deck though no spell asks for it."""
+    def strong(name, text):
+        return {**TEMPLE, "name": name, "colors": [], "oracle_text": text}
+
+    blue = strong("Sanctum", "{T}: Add {U}.\n{3}{U}, {T}: Draw a card.")
+    fetch = strong("Fetch", "{1}, {T}: Search your library for a Plains or Island card.")
+    utility = strong("Utility", "{T}: Add {C}.\n{4}, {T}: Draw a card.")
+    values = marginal_values([TEMPLE, blue, fetch, utility], pool_of(["W"], 23), metrics)
+    assert values["Sanctum"] == pytest.approx(0.0)
+    assert values["Fetch"] == pytest.approx(0.0)
+    for card in (TEMPLE, utility):
+        points = deck_value.strong_land_points(card, ["W"])
+        assert points > 0
+        assert values[card["name"]] == pytest.approx(0.80 * points)
+
+
+def test_each_copy_of_a_strong_land_counts(metrics):
+    deck = pool_of(["W"], 12) + pool_of(["U"], 11)
+    one = deck_value._strong_land_score(deck + [TEMPLE], ["W", "U"])
+    assert one > 0
+    assert deck_value._strong_land_score(
+        deck + [{**TEMPLE, "count": 2}], ["W", "U"]
+    ) == pytest.approx(2 * one)
+
+
+def test_strong_lands_add_nothing_to_three_color_decks(metrics):
+    deck = pool_of(["W"], 8) + pool_of(["U"], 8) + pool_of(["B"], 7) + [TEMPLE]
+    assert deck_value._strong_land_score(deck, ["W", "U", "B"]) == 0.0

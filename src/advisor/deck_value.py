@@ -18,21 +18,29 @@ didn't see the drafts it was judged on, without picking worse cards by rank.
 Padding used to fade out as the pool grew. Keeping it whole drafts better decks,
 and so does counting a value below zero as zero, which the advisor does (branch
 exp/replacement-value, experiments/2026-12-25-replacement-value).
+
+The deck score can't see nonbasic lands in a deck of one or two colors, so V adds
+what its strong lands are worth (land_value.py).
 """
 
 from src import constants
 from src.advisor.deck_builder import (
+    active_deck_colors,
     build_variant_consistency,
     build_variant_greedy,
     build_variant_soup,
     score_build,
 )
 from src.advisor.deck_scorer import identify_top_pairs
+from src.advisor.land_value import strong_land_points
+from src.mana_cost import mana_color_demand
 
 # A deck's spells, as the deck score counts them.
 DECK_SPELLS = 23
 FILLER_CMC = 3
 FILLER_GIHWR_FALLBACK = 54.0
+# Deck score points for each win-rate point a card adds to a deck.
+SCORE_PER_WIN_RATE_POINT = 0.80
 
 
 def make_fillers(count, metrics):
@@ -72,6 +80,18 @@ def _single_copies(cards):
     return copies
 
 
+def _strong_land_score(deck, colors):
+    """Deck score points for the strong lands of a deck of one or two colors.
+    With more colors the deck score already prices fixing."""
+    spells = [card for card in deck if "Land" not in card.get("types", [])]
+    active = active_deck_colors(mana_color_demand(spells, colors))
+    if not 1 <= len(active) <= 2:
+        return 0.0
+    return SCORE_PER_WIN_RATE_POINT * sum(
+        strong_land_points(card, active) * card.get("count", 1) for card in deck
+    )
+
+
 def _best_score(full, metrics, tier_data):
     builds = []
     for pair in identify_top_pairs(full, metrics, tier_data):
@@ -86,6 +106,7 @@ def _best_score(full, metrics, tier_data):
     return max(
         (
             score_build(deck, colors, len(full), metrics, splash, tier_data)[0]
+            + _strong_land_score(deck, colors)
             for deck, colors, splash in builds
             if deck
         ),
