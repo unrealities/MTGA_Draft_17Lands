@@ -118,6 +118,9 @@ DATA_FIELD_GIHWR_ESTIMATE = "gihwr_estimate"
 # average, next to the pair's 17Lands numbers. Not one of them: read it with
 # card_utils.pair_fit, never display it.
 DATA_FIELD_PAIR_FIT = "pair_fit"
+# How far the advisor moves a card's win rates for its color and rarity. Not a
+# 17Lands number: card_utils adds it when scoring, never display it.
+DATA_FIELD_GIHWR_CORRECTION = "gihwr_correction"
 DATA_FIELD_NGP = "ngp"
 DATA_FIELD_NGOH = "ngoh"
 DATA_FIELD_GIH = "gih"

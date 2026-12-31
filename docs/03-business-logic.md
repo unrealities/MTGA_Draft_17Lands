@@ -1,6 +1,6 @@
 # Business Logic & Scoring Specification: "Compositional Brain" (v6.0)
 
-**Engine version:** 6.0 (app 4.41, plus fit to the color pair)
+**Engine version:** 6.0 (app 4.41, plus fit to the color pair and the color and rarity correction)
 
 This describes how the app scores today. Rules that were removed, and the tests behind that, are in this file's git history and the release notes. What the engine is missing, and what to test next, is in [Known Gaps and Open Questions](06-known-gaps.md).
 
@@ -34,6 +34,7 @@ They meet in **value to the deck**, which is how much a card raises the deck sco
 | **Value to the deck** | Weight 1 | +0.5 to +0.65 (before fit and strong lands) | It is the deck score | |
 | **Fit to the color pair** | Through value to the deck | about +0.3 | 0.55 per point | ±0.5 |
 | **Strong lands** | Through value to the deck | about +0.1 | Not counted | |
+| **Color and rarity correction** | Moves a spell's GIH WR | about +0.2 | Moves a spell's GIH WR | Not measured |
 | **Win rate in the pair** | In the base, once you have a pair | about +0.08 | Not counted | |
 | **Standout** | 10 per standard deviation above the pack | 0 to +0.05 | Not counted | |
 | **Missing spells** | Through value to the deck | Not measured alone | −10 each | None in a finished deck |
@@ -64,7 +65,8 @@ Colors are never locked in. Every pick updates each color's weight, and recent p
 A card scores 50 at the set's average GIH WR, plus 15 for each standard deviation above it.
 
 - **Win rate in the pair:** once you have a pair, the card's rate there counts `n / (n + 1000)` for `n` games in hand, and its overall rate counts for the rest. At 500 games the pair counts one third, at 9,000 it counts 90%. Without a pair rate, the overall rate is used alone.
-- **No win rate yet:** 17Lands hides a card's rate until it has 500 games in hand. Until then the app estimates it from the average pick: the set's average, plus 0.25 standard deviations for each pick the card goes earlier than 4.5, or minus as much for each pick later. Tables still show "-".
+- **Corrected for color and rarity:** GIH WR misjudges some kinds of cards. Better players draft more blue, which makes its cards look better than they play, and red cards, gold cards and rares look worse. So wherever the app scores a spell, its overall and pair rates move by its color (white +0.35 points, blue +0.08, black +0.28, red +0.59, green +0.39, gold +0.45) plus its rarity (uncommon +0.18, rare or mythic +0.93), less the set's average move by games in hand. The average spell stays put, and lands don't move. The amounts are half of what drawing the cards did to the odds of winning in 19 sets: at half strength the advisor drafted better decks, and at full strength that wasn't shown. [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-version/experiments/2026-12-31-combined-version/RESULTS.md)
+- **No win rate yet:** 17Lands hides a card's rate until it has 500 games in hand. Until then the app estimates it from the average pick: the set's average, plus 0.25 standard deviations for each pick the card goes earlier than 4.5, or minus as much for each pick later. Tables still show "-". An estimate isn't corrected, because the average pick already favors rares.
 - **Reasons shown:** **Better in UB (+6.2)** or **Worse in UB (-5.4)** when the pair moves the score by 5 or more, and **Win rate estimated from average pick**.
 
 ### 2.3 Standout
@@ -112,7 +114,7 @@ It ranks Suggest Deck's builds and drives Auto-Optimize, Sealed Studio and value
 | Each missing fixing card, with three or more colors | −2.5 | −3.2 |
 | Each missing spell | −10 | −12.6 |
 
-- **Card quality** is the average rating of the deck's spells, in standard deviations from the set's average. A spell's rating is its overall GIH WR, or the estimate for it, plus 0.55 × its fit.
+- **Card quality** is the average rating of the deck's spells, in standard deviations from the set's average. A spell's rating is its overall GIH WR, corrected for color and rarity (section 2.2), or the estimate for it, plus 0.55 × its fit.
 - **Fit** is how much better or worse a spell does in the deck's color pair than overall, less the pair's average of that, times `n / (n + 1000)` for `n` games in the pair. So a strong pair lifts no card. A one-color deck has no fit.
 - **Splash cards** are counted by copy, gold cards included.
 - **Missing fixing** counts fixing cards short of one per color beyond the first.
