@@ -29,7 +29,7 @@ Results are points of game win rate, with the standard error in brackets. Most t
 1. **Should the advisor draft three colors in some sets?** This is the largest lead. It needs a registered test in KTK, SNC and TDM.
 2. **Does the half-strength color and rarity correction hold in new sets?** Every test so far is graded on the same games from 19 sets.
 
-Ready to go in: the half-strength correction, with recency and the standout bonus taken out. Together they gained +0.18 (0.06) on draw luck and +0.36 (0.05) on the deck model, and the two removals cost nothing measurable. [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-version/experiments/2026-12-31-combined-version/RESULTS.md)
+Settled on 2026-12-31: the half-strength correction helps, and the drafter's colors don't need recent picks to count more, nor a card's score a bonus for standing out in its pack. The three changes together gained +0.18 (0.06) on draw luck and +0.36 (0.05) on the deck model, and the two removals cost nothing measurable. Each has its own pull request. [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-version/experiments/2026-12-31-combined-version/RESULTS.md)
 
 Settled on 2026-12-30, in [an earlier test](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/open-questions/experiments/2026-12-30-open-questions/RESULTS.md): the base score still needs the pair's win rate (about +0.08), and fit and strong lands add up in full.
 
