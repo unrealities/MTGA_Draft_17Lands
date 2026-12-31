@@ -116,9 +116,8 @@ class DraftAdvisor:
                 # --- STEP 1: Base Score ---
                 base_score = self._calculate_base_score(card)
 
-                # --- STEP 2: Power Bonus ---
+                # --- STEP 2: Standing in the pack (marks elite picks, not scored) ---
                 z_score = (raw_gihwr - pack_mean) / pack_std
-                power_bonus = z_score * 10 if z_score > 0.5 else 0
 
                 # --- STEP 3: Lane ---
                 # The card's win rate in the lane's pair is already the base
@@ -145,7 +144,7 @@ class DraftAdvisor:
                 )
 
                 # === MASTER ALGORITHM ===
-                final_score = (base_score + power_bonus) * cast_mult
+                final_score = base_score * cast_mult
 
                 is_basic_land = name in constants.BASIC_LANDS or (
                     "Basic" in card.get("types", []) and "Land" in card.get("types", [])
