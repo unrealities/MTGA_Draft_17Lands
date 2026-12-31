@@ -16,7 +16,7 @@ Results are points of game win rate, with the standard error in brackets. Most t
 | Gap | What we know | Status |
 |---|---|---|
 | **Three-color decks** | The engine almost always drafts two colors. Fit to the pair adds about nothing in KTK, SNC and TDM. Players of equal skill win more with two colors there, but a version of the advisor kept to three colors did about as well or better in KTK and SNC: +0.5 and −0.1 on one deck model, +1.3 and +1.35 on another. It gained nothing in TDM. | Exploratory |
-| **GIH WR misjudges kinds of cards** | Blue looks better than it plays, because better players draft it. Red cards, gold cards and rares look worse. Correcting by color and rarity at half strength gained +0.21 (0.06) on draw luck and +0.28 (0.04) on the deck model. At full strength it failed on draw luck twice (#345). It isn't in the app. [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/open-questions/experiments/2026-12-30-open-questions/RESULTS.md) | Registered, half strength passed |
+| **GIH WR misjudges kinds of cards** | Blue looks better than it plays, because better players draft it. Red cards, gold cards and rares look worse. Correcting by color and rarity at half strength passed twice, last at +0.20 (0.05) on draw luck and +0.31 (0.05) on the deck model. At full strength it failed on draw luck twice (#345). It isn't in the app yet. [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-version/experiments/2026-12-31-combined-version/RESULTS.md) | Registered, half strength passed |
 | **Which pair wins** | The engine follows the colors of your best cards, not which pairs win. At equal card quality, the pairs it ends in do about 1.0 point (0.1) worse than the ones players end in, in all 19 sets. Adding a pair's strength to the deck score isn't the fix: it drafts much worse decks (section 3). | Exploratory |
 | **Creatures and removal** | Not counted. A deck score that counts them drafted decks worth +0.446 and +0.295 on real results. Both had to reach 0.30, and sets disagreed widely. [Results](../experiments/2026-12-23-headroom-results/RESULTS.md) | Registered, not settled |
 | **Synergy** | Not counted. Pairs of cards predicted wins slightly beyond the single cards, but under the pass mark. [Summary](../experiments/2026-12-23-headroom.md) | Registered, stopped |
@@ -27,10 +27,11 @@ Results are points of game win rate, with the standard error in brackets. Most t
 ## 2. Open questions
 
 1. **Should the advisor draft three colors in some sets?** This is the largest lead. It needs a registered test in KTK, SNC and TDM.
-2. **Should the half-strength color and rarity correction go in?** It passed its test, but it was the third try at the idea, so the gain is probably a bit overstated.
-3. **Can recency and the standout bonus both go?** Each can go by itself at no measurable cost. Taking out both at once wasn't tested. [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/open-questions/experiments/2026-12-30-open-questions/RESULTS.md)
+2. **Does the half-strength color and rarity correction hold in new sets?** Every test so far is graded on the same games from 19 sets.
 
-Settled on 2026-12-30, in [the same test](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/open-questions/experiments/2026-12-30-open-questions/RESULTS.md): the base score still needs the pair's win rate (about +0.08), and fit and strong lands add up in full.
+Ready to go in: the half-strength correction, with recency and the standout bonus taken out. Together they gained +0.18 (0.06) on draw luck and +0.36 (0.05) on the deck model, and the two removals cost nothing measurable. [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-version/experiments/2026-12-31-combined-version/RESULTS.md)
+
+Settled on 2026-12-30, in [an earlier test](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/open-questions/experiments/2026-12-30-open-questions/RESULTS.md): the base score still needs the pair's win rate (about +0.08), and fit and strong lands add up in full.
 
 ## 3. Tested and left out
 
