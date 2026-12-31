@@ -58,9 +58,16 @@ from successive pool snapshots. Older reports used card-column order, which
 changes recency-weighted lane detection; lane-sensitive historical results
 are approximate to that extent.
 
-The deck-score measure uses quick builds, including the curve build still
-used by Sealed shells. Draft suggestions no longer offer Tempo in 4.33, so
-this measure does not reproduce the live suggestion candidate set or ordering.
+The deck-score measure is the best score among the builds Suggest Deck ranks
+(`draft_builds()` in `src/advisor/builds.py`). Copies of the app from before 4.41
+don't have that function, so the harness lists the builds Suggest Deck has ranked
+since 4.33.
+Reports up to 4.41 scored a splash as a third main color and a soup of four or
+five colors as three, and also tried the curve build, which drafts no longer
+use. Their deck scores aren't comparable with newer ones. Copies from before
+December 2026 are still scored that way, without the curve build, so theirs can
+be several points off what that version's Suggest Deck showed. Suggest Deck
+also leaves out decks with fewer than 15 spells; this measure doesn't.
 
 ## On GitHub
 

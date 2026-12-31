@@ -62,6 +62,11 @@ class App:
         deck_builder.simulate_deck = lambda *args, **kwargs: {}
         deck_builder.get_sideboard = lambda *args, **kwargs: []
         self.deck_builder, self.scorer = deck_builder, deck_scorer
+        try:
+            from src.advisor.builds import draft_builds
+        except ModuleNotFoundError:
+            draft_builds = None  # a copy of the app from before 4.41
+        self.draft_builds = draft_builds
 
         # The dump names double-faced cards by their front face only.
         self.full_names = {}
@@ -104,31 +109,36 @@ class App:
         return self.quick_build(pool)[0]
 
     def quick_build(self, pool):
-        """(score, deck, colors) of the best of the app's quick deck builds."""
+        """(score, deck) of the best of the app's quick deck builds."""
+        if self.draft_builds:
+            builds = [(b.score, b.main) for b in self.draft_builds(pool, self.metrics)]
+        else:
+            builds = self._older_builds(pool)
+        return max(builds, key=lambda build: build[0], default=(0.0, []))
+
+    def _older_builds(self, pool):
+        """(score, deck) of the builds Suggest Deck has ranked since 4.33, from a
+        copy of the app without src/advisor/builds.py (before 4.41)."""
         cl = self.card_logic
         builds = []
         for pair in cl.identify_top_pairs(pool, self.metrics):
-            builds.append(
-                (cl.build_variant_consistency(pool, pair, self.metrics), pair)
-            )
-            builds.append((cl.build_variant_curve(pool, pair, self.metrics), pair))
+            deck = cl.build_variant_consistency(pool, pair, self.metrics)
+            builds.append((deck, pair, ()))
             deck, splash = cl.build_variant_greedy(pool, pair, self.metrics)
-            builds.append((deck, pair + [splash] if splash else pair))
+            builds.append((deck, [*pair, splash], (splash,)))
         deck, colors = cl.build_variant_soup(pool, self.metrics)
-        builds.append((deck, colors[:3] if colors else ["All Decks"]))
-        return max(
-            (
-                (
-                    cl.calculate_holistic_score(deck, colors, len(pool), self.metrics)[0],
-                    deck,
-                    colors,
-                )
-                for deck, colors in builds
-                if deck
-            ),
-            key=lambda build: build[0],
-            default=(0.0, [], []),
-        )
+        builds.append((deck, colors[:3], ()))
+
+        def score(deck, colors, splash):
+            if hasattr(self.deck_builder, "score_build"):
+                return self.deck_builder.score_build(
+                    deck, colors, len(pool), self.metrics, splash
+                )[0]
+            # Before December 2026: a splash counts as a main color, and a soup
+            # as three colors.
+            return cl.calculate_holistic_score(deck, colors, len(pool), self.metrics)[0]
+
+        return [(score(*build), build[0]) for build in builds if build[0]]
 
     def score_deck(self, deck, pool_size):
         """The deck score of a finished deck, with its colors read from its cards.
