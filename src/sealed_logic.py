@@ -275,73 +275,27 @@ class SealedSession:
 
 def generate_sealed_shells(session: SealedSession, metrics, tier_data=None) -> None:
     """
-    Analyzes the SealedSession's master pool and mathematically generates
-    the top 3 distinct shells, loading them directly into the session variants.
+    Replaces the session's variants with the sealed builds of its pool and makes
+    the first one active. A pool under 40 cards leaves the session as it is.
     """
-    from src.card_logic import (
-        identify_top_pairs,
-        build_variant_consistency,
-        build_variant_greedy,
-        build_variant_curve,
-        calculate_holistic_score,
-    )
+    # Imported here: deck_scorer, which builds.py needs, imports this module.
+    from src.advisor.builds import CURVE, SPLASH, sealed_builds, single_copies
 
-    pool = session.master_pool
-    if not pool or len(pool) < 40:
+    pool = single_copies(session.master_pool)
+    if len(pool) < 40:
         return
 
     session.variants.clear()
-    top_pairs = identify_top_pairs(pool, metrics, tier_data)
-    if not top_pairs:
-        top_pairs = [["W", "U"]]
-
-    primary_pair = top_pairs[0]
-
-    # 1. Safe 2-Color (Was "Best 2-Color")
-    con_deck = build_variant_consistency(pool, primary_pair, metrics, tier_data)
-    if con_deck:
-        score, _ = calculate_holistic_score(
-            con_deck, primary_pair, len(pool), metrics, tier_data
-        )
-        variant = SealedVariant(f"Safe 2-Color ({''.join(primary_pair)}) [{score:.0f}]")
-        for c in con_deck:
-            variant.add_card(c["name"], c.get("count", 1))
+    for build in sealed_builds(pool, metrics, tier_data):
+        colors = "".join(build.context.colors)
+        if build.kind == SPLASH:
+            title = f"Greedy Splash (+{''.join(build.context.splash)})"
+        elif build.kind == CURVE:
+            title = f"Aggro Curve ({colors})"
+        else:
+            title = f"Safe 2-Color ({colors})"
+        variant = SealedVariant(f"{title} [{build.score:.0f}]")
+        for card in build.main:
+            variant.add_card(card["name"], card.get("count", 1))
         session.variants[variant.name] = variant
-        session.active_variant_name = variant.name
-
-    # 2. Greedy Splash
-    greedy_deck, splash_color = build_variant_greedy(
-        pool, primary_pair, metrics, tier_data
-    )
-    if greedy_deck and splash_color:
-        target_colors = primary_pair + [splash_color]
-        score, _ = calculate_holistic_score(
-            greedy_deck,
-            target_colors,
-            len(pool),
-            metrics,
-            tier_data,
-            splash_colors=[splash_color],
-        )
-        variant = SealedVariant(f"Greedy Splash (+{splash_color}) [{score:.0f}]")
-        for c in greedy_deck:
-            variant.add_card(c["name"], c.get("count", 1))
-        session.variants[variant.name] = variant
-
-    # 3. Aggro / Tempo
-    secondary_pair = top_pairs[1] if len(top_pairs) > 1 else primary_pair
-    tempo_deck = build_variant_curve(pool, secondary_pair, metrics, tier_data)
-    if tempo_deck:
-        score, _ = calculate_holistic_score(
-            tempo_deck, secondary_pair, len(pool), metrics, tier_data
-        )
-        variant = SealedVariant(
-            f"Aggro Curve ({''.join(secondary_pair)}) [{score:.0f}]"
-        )
-        for c in tempo_deck:
-            variant.add_card(c["name"], c.get("count", 1))
-        if variant.name not in session.variants:
-            session.variants[variant.name] = variant
-
-    if not session.variants:
-        session.create_variant("Empty Build")
+    session.active_variant_name = next(iter(session.variants))

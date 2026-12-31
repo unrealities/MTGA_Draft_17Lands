@@ -1,7 +1,7 @@
 """
 tests/test_builds.py
-The builds of a draft pool: which are tried, how they are scored, and that
-Suggest Deck and value to the deck use the same ones.
+The builds of a draft or Sealed pool: which are tried, how they are scored, and
+that Suggest Deck and value to the deck use the same ones.
 """
 
 from unittest.mock import MagicMock
@@ -9,7 +9,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from src.advisor import deck_builder
-from src.advisor.builds import CONSISTENT, SOUP, SPLASH, draft_builds
+from src.advisor.builds import CONSISTENT, CURVE, SOUP, SPLASH, draft_builds, sealed_builds
+from src.advisor.deck_scorer import calculate_holistic_score
 from src.advisor.deck_value import pool_value
 
 
@@ -123,12 +124,13 @@ def test_progress_names_each_pair_once_before_its_decks(metrics, monkeypatch):
     assert statuses[-1] == "Analyzing Domain / Soup..."
 
 
-def test_tier_grade_rates_a_card_without_data(metrics):
+@pytest.mark.parametrize("make_builds", [draft_builds, sealed_builds])
+def test_tier_grade_rates_a_card_without_data(metrics, make_builds):
     pool = splash_pool()[:23] + [card("New Rare", "G", 0.0)]
     tier = MagicMock()
     tier.ratings = {"New Rare": MagicMock(rating="A+")}
-    plain = max(b.score for b in draft_builds(pool, metrics))
-    graded = max(b.score for b in draft_builds(pool, metrics, {"expert": tier}))
+    plain = max(b.score for b in make_builds(pool, metrics))
+    graded = max(b.score for b in make_builds(pool, metrics, {"expert": tier}))
     assert graded > plain
 
 
@@ -139,3 +141,59 @@ def test_suggest_deck_leads_with_the_build_deck_value_counts(metrics, monkeypatc
     pool = splash_pool() + [card(f"Bear {i}", "G", 54.0) for i in range(16)]
     first = next(iter(deck_builder.suggest_deck(pool, metrics, None).values()))
     assert first["rating"] == pool_value(pool, metrics)
+
+
+def test_sealed_builds_lead_with_the_best_pair_and_curve_the_second(metrics):
+    pool = splash_pool() + [card(f"Knight {i}", "W", 55.5) for i in range(12)]
+    builds = sealed_builds(pool, metrics)
+    pairs = [b.context.colors for b in draft_builds(pool, metrics) if b.kind == CONSISTENT]
+    assert [b.kind for b in builds] == [CONSISTENT, SPLASH, CURVE]
+    assert builds[0].context.colors == pairs[0]
+    assert builds[1].context.colors == (*pairs[0], *builds[1].context.splash)
+    assert builds[2].context.colors == pairs[1]
+
+
+def test_sealed_and_draft_score_the_same_build_alike(metrics):
+    pool = splash_pool()
+    draft = draft_builds(pool, metrics)
+    for build in sealed_builds(pool, metrics)[:2]:
+        assert build in draft
+
+
+def test_a_main_color_no_spell_uses_is_not_charged_as_a_color(metrics):
+    """Green and blue lead, but the splash deck plays no blue card: it is a green
+    deck with red, which Sealed Studio used to price as a third color."""
+    fixer = {
+        "name": "Vista", "types": ["Land"], "colors": ["G", "R"], "count": 1,
+        "text": "{T}: Add {G} or {R}.", "tags": ["fixing_ramp"],
+        "deck_colors": {"All Decks": {"gihwr": 55.0}},
+    }
+    pool = [card(f"Elf {i}", "G", 60.0) for i in range(24)]
+    pool += [card(f"Drake {i}", "U", 54.5) for i in range(20)]
+    pool += [card("Dragon", "R", 66.0), fixer]
+    build = sealed_builds(pool, metrics)[1]
+    assert (build.kind, build.context.colors) == (SPLASH, ("G", "U", "R"))
+    assert not any("U" in c["colors"] for c in build.main if "Creature" in c["types"])
+    as_green_red, _ = calculate_holistic_score(
+        build.main, ["G", "R"], len(pool), metrics, splash_colors=["R"]
+    )
+    as_three_colors, _ = calculate_holistic_score(
+        build.main, ["G", "U", "R"], len(pool), metrics, splash_colors=["R"]
+    )
+    assert build.score == as_green_red > as_three_colors
+
+
+def test_sealed_builds_of_a_pool_without_a_leading_pair_are_white_blue(metrics):
+    weak = [card(f"Rat {i}", "B", 40.0) for i in range(40)]
+    builds = sealed_builds(weak, metrics)
+    assert [(b.kind, b.context.colors) for b in builds] == [
+        (CONSISTENT, ("W", "U")), (CURVE, ("W", "U")),
+    ]
+    assert sealed_builds([], metrics) == []
+
+
+def test_sealed_builds_count_every_copy_of_a_stack(metrics):
+    stacked = [card(f"Elf {i}", "G", count=2) for i in range(10)]
+    stacked += [card(f"Goblin {i}", "R", count=2) for i in range(10)]
+    singles = [{**c, "count": 1} for c in stacked for _ in range(2)]
+    assert sealed_builds(stacked, metrics) == sealed_builds(singles, metrics)
