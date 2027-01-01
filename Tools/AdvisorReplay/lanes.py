@@ -25,18 +25,17 @@ COLORS = "WUBRG"
 # run stops if it doesn't.
 ARMS = {
     "app": {},
-    "no-recency": {"recency": False},
+    "recency": {"recency": True},
     "no-switch": {"switch": False},
-    "neither": {"recency": False, "switch": False},
-    "column-order": {"column_order": True},
     "most-cards": {"most_cards": True},
 }
 
 
-def lane(pool, mean, std, recency=True, switch=True):
-    """DraftAdvisor._identify_main_colors, with two of its parts optional.
+def lane(pool, mean, std, recency=False, switch=True):
+    """DraftAdvisor._identify_main_colors, with one part optional and one extra.
 
-    recency: later picks count for up to three times the first one.
+    recency: later picks count for up to three times the first one, as they
+    did in the app through 4.41.
     switch: from 15 cards on, colors qualify by their share of the pool's
     cards instead of by their weight.
     """
@@ -115,7 +114,8 @@ def lanes_of_draft(app, draft, skipped):
         if not pool_names:
             continue
         # The dump lists the pool by card, not by pick; the app holds it in
-        # pick order, which recency needs. Each row's new cards go on the end.
+        # pick order, which the recency arm needs. Each row's new cards go on the
+        # end.
         # Some dumps (TLA, TMT) have no row for the first pick, so the order
         # comes from the pools, not from the cards taken.
         left = Counter(pool_names)
@@ -128,15 +128,13 @@ def lanes_of_draft(app, draft, skipped):
         if len(new) > 1:
             skipped["picks where 2+ cards joined the pool at once (order guessed)"] += 1
         in_order = kept + new
-        pool, by_column = app.cards(in_order), app.cards(pool_names)
+        pool = app.cards(in_order)
         advisor = DraftAdvisor(app.metrics, pool)
         mean, std = advisor.global_mean, advisor.global_std
         lanes = []
         for name, arm in ARMS.items():
             if arm.get("most_cards"):
                 found = most_cards(pool)
-            elif arm.get("column_order"):
-                found = lane(by_column, mean, std)
             else:
                 found = lane(pool, mean, std, **arm)
             lanes.append("".join(found))

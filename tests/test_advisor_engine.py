@@ -45,6 +45,20 @@ def test_main_archetype_uses_wubrg_key(mock_metrics, first, second, expected):
     assert advisor.main_archetype == expected
 
 
+def test_pick_order_does_not_change_the_colors(mock_metrics):
+    """A recent pick counts no more than the first one."""
+
+    def cards(color, gihwr):
+        return [
+            {"colors": [color], "deck_colors": {"All Decks": {"gihwr": gihwr}}}
+            for _ in range(3)
+        ]
+
+    green, blue = cards("G", 60.0), cards("U", 58.0)
+    for pool in (green + blue, blue + green):
+        assert DraftAdvisor(mock_metrics, pool).main_colors == ["G", "U"]
+
+
 def test_analyze_pool(mock_metrics):
     # Establish a definitive "White Lane" by padding the pool > 15 cards
     pool = [
@@ -232,6 +246,24 @@ def test_evaluate_pack_elite_detection(mock_metrics):
     assert recs[0].card_name == "Bomb"
     # Elite designation triggers because Z-score > 1.5 and it is on-color
     assert recs[0].is_elite is True
+
+
+def test_the_rest_of_the_pack_does_not_change_a_cards_own_score(mock_metrics, monkeypatch):
+    """Standing out marks a card as elite, but adds nothing to its score."""
+    monkeypatch.setattr(DraftAdvisor, "DECK_VALUE_WEIGHT", 0.0)
+
+    def card(name, gihwr):
+        return {"name": name, "colors": ["G"], "types": ["Creature"], "cmc": 3, "mana_cost": "{2}{G}",
+                "deck_colors": {"All Decks": {"gihwr": gihwr}}}
+
+    def rate(others):
+        pack = [card("Best", 63.0)] + [card(f"Filler {i}", others) for i in range(6)]
+        return DraftAdvisor(mock_metrics, []).evaluate_pack(pack, 1)[0]
+
+    alone, among_equals = rate(50.0), rate(62.9)
+    assert alone.card_name == among_equals.card_name == "Best"
+    assert alone.is_elite
+    assert alone.contextual_score == among_equals.contextual_score == 80.0  # 50 + 15 x 2 SDs
 
 
 def test_iwd_does_not_change_a_score(mock_metrics):
