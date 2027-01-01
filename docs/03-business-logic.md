@@ -65,7 +65,7 @@ Colors are never locked in. Every pick updates each color's weight, and recent p
 A card scores 50 at the set's average GIH WR, plus 15 for each standard deviation above it.
 
 - **Win rate in the pair:** once you have a pair, the card's rate there counts `n / (n + 1000)` for `n` games in hand, and its overall rate counts for the rest. At 500 games the pair counts one third, at 9,000 it counts 90%. Without a pair rate, the overall rate is used alone.
-- **Corrected for color and rarity:** GIH WR misjudges some kinds of cards. Better players draft more blue, which makes its cards look better than they play, and red cards, gold cards and rares look worse. So wherever the app scores a spell, its overall and pair rates move by its color (white +0.35 points, blue +0.08, black +0.28, red +0.59, green +0.39, gold +0.45) plus its rarity (uncommon +0.18, rare or mythic +0.93), less the set's average move by games in hand. The average spell stays put, and lands don't move. The amounts are half of what drawing the cards did to the odds of winning in 19 sets: at half strength the advisor drafted better decks, and at full strength that wasn't shown. [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-version/experiments/2026-12-31-combined-version/RESULTS.md)
+- **Corrected for color and rarity:** GIH WR misjudges some kinds of cards. Better players draft more blue, which makes its cards look better than they play, and red cards, gold cards and rares look worse. So wherever the app scores a spell, its overall and pair rates move by its color (white +0.35 points, blue +0.08, black +0.28, red +0.59, green +0.39, gold +0.45) plus its rarity (uncommon +0.18, rare or mythic +0.93), less the set's average move by games in hand. Each spell contributes its games once across all printings. The average spell stays put, and lands don't move. The amounts are half of what drawing the cards did to the odds of winning in 19 sets: at half strength the advisor drafted better decks, and at full strength that wasn't shown. [Results](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-version/experiments/2026-12-31-combined-version/RESULTS.md)
 - **No win rate yet:** 17Lands hides a card's rate until it has 500 games in hand. Until then the app estimates it from the average pick: the set's average, plus 0.25 standard deviations for each pick the card goes earlier than 4.5, or minus as much for each pick later. Tables still show "-". An estimate isn't corrected, because the average pick already favors rares.
 - **Reasons shown:** **Better in UB (+6.2)** or **Worse in UB (-5.4)** when the pair moves the score by 5 or more, and **Win rate estimated from average pick**.
 
@@ -115,7 +115,7 @@ It ranks Suggest Deck's builds and drives Auto-Optimize, Sealed Studio and value
 | Each missing spell | −10 | −12.6 |
 
 - **Card quality** is the average rating of the deck's spells, in standard deviations from the set's average. A spell's rating is its overall GIH WR, corrected for color and rarity (section 2.2), or the estimate for it, plus 0.55 × its fit.
-- **Fit** is how much better or worse a spell does in the deck's color pair than overall, less the pair's average of that, times `n / (n + 1000)` for `n` games in the pair. So a strong pair lifts no card. A one-color deck has no fit.
+- **Fit** is how much better or worse a spell does in the deck's color pair than overall, less the pair's average of that, times `n / (n + 1000)` for `n` games in the pair. So a strong pair lifts no card. Fit uses the two main colors with the most mana symbols, excluding declared splashes. With fewer than two main colors, fit is zero. Each spell counts once toward the pair average and the 200-game minimum, even when it has several printings.
 - **Splash cards** are counted by copy, gold cards included.
 - **Missing fixing** counts fixing cards short of one per color beyond the first.
 - **Missing spells** counts spells short of a full deck for the pool's size, less one.
@@ -168,7 +168,7 @@ It plays 10,000 opening hands and draws with London mulligans, for decks of 40 c
 
 ### 4.5 Sealed Studio
 
-It generates up to three decks from the pool: one in the pool's two strongest colors, that deck with a splash if one helps, and a low-curve deck in the next pair. You can edit them in a drag-and-drop view sorted by mana cost.
+It generates up to three decks from the pool: one in the pool's two strongest colors, that deck with a splash if one helps, and a low-curve deck in the next pair. The shells use the same scoring rules as Suggest Deck. A main color that no spell needs drops out of the score. You can edit the decks in a drag-and-drop view sorted by mana cost.
 
 ---
 

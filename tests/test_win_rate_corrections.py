@@ -42,6 +42,15 @@ def test_spells_move_by_color_and_rarity():
                     "Uncommon": 0.26, "Rare": 1.01, "Mythic": 1.01}
 
 
+def test_printings_share_one_sample_and_all_receive_the_correction():
+    red = card("Red", "R")
+    blue = card("Blue", "U")
+    expected = corrected(red, blue)
+    extra = card("Red", "R")
+    assert corrected(red, blue, extra) == expected
+    assert overall_win_rate(red) == overall_win_rate(extra) == expected["Red"]
+
+
 def test_the_average_spell_by_games_in_hand_stays_put():
     cards = [card("Red", "R", samples=9000), card("Rare", "W", "rare", samples=1000)]
     rates = corrected(*cards)
