@@ -26,6 +26,7 @@ MODULES = [
     "src.advisor.deck_value",
     "src.advisor.engine",
     "src.card_logic",
+    "src.sealed_logic",
 ]
 
 

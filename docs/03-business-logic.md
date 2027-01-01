@@ -113,7 +113,7 @@ It ranks Suggest Deck's builds and drives Auto-Optimize, Sealed Studio and value
 | Each missing spell | −10 | −12.6 |
 
 - **Card quality** is the average rating of the deck's spells, in standard deviations from the set's average. A spell's rating is its overall GIH WR, or the estimate for it, plus 0.55 × its fit.
-- **Fit** is how much better or worse a spell does in the deck's color pair than overall, less the pair's average of that, times `n / (n + 1000)` for `n` games in the pair. So a strong pair lifts no card. A one-color deck has no fit.
+- **Fit** is how much better or worse a spell does in the deck's color pair than overall, less the pair's average of that, times `n / (n + 1000)` for `n` games in the pair. So a strong pair lifts no card. Fit uses the two main colors with the most mana symbols, excluding declared splashes. With fewer than two main colors, fit is zero. Each spell counts once toward the pair average and the 200-game minimum, even when it has several printings.
 - **Splash cards** are counted by copy, gold cards included.
 - **Missing fixing** counts fixing cards short of one per color beyond the first.
 - **Missing spells** counts spells short of a full deck for the pool's size, less one.
@@ -166,7 +166,7 @@ It plays 10,000 opening hands and draws with London mulligans, for decks of 40 c
 
 ### 4.5 Sealed Studio
 
-It generates up to three decks from the pool: one in the pool's two strongest colors, that deck with a splash if one helps, and a low-curve deck in the next pair. You can edit them in a drag-and-drop view sorted by mana cost.
+It generates up to three decks from the pool: one in the pool's two strongest colors, that deck with a splash if one helps, and a low-curve deck in the next pair. The shells use the same scoring rules as Suggest Deck. A main color that no spell needs drops out of the score. You can edit the decks in a drag-and-drop view sorted by mana cost.
 
 ---
 
