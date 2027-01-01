@@ -1,3 +1,11 @@
+===================== RELEASE NOTES 4.42 =====================
+* [Draft Advisor] Early and late picks now carry the same weight when the Advisor finds your colors. The star still marks a standout card, but it gives no extra points (JamesYouL2, #351, #352).
+* [Card ratings] The Advisor and deck builder adjust rated spells for color and rarity. The tables still show the original 17Lands win rates (JamesYouL2, #353). Each spell counts once toward the average across all printings (unrealities, #353).
+* [Deck score] Spells gain or lose points according to how well they perform in the deck's main color pair (JamesYouL2, #347). A splash cannot displace a main color, and repeated printings count once toward the pair average and sample minimum (unrealities, #347).
+* [Sealed Studio] Shells use the same scoring rules as Suggest Deck. Unused main colors drop out of the score, and stacked cards count once per copy (Chopezzz, #349).
+* [Advisor Replay] The replay now scores draft pools with the app's own builds. Rerun older comparisons with the new tool because reports through 4.41 scored splashes and multicolor builds differently (Chopezzz, #350).
+* [Documentation] The scoring guide covers engine 6.0, its measured effects and known gaps (JamesYouL2, #348).
+
 ===================== RELEASE NOTES 4.41 =====================
 * [Draft Advisor] Strong nonbasic lands now add to a card's value to the deck in one- and two-color decks. Ordinary duals, lands that fetch a basic and lands of colors your spells don't use still add nothing (JamesYouL2, #340). A land that makes any color keeps that credit when another of its abilities says "Activate only as a sorcery" (unrealities, #340).
 * [Draft Advisor] A card you can leave out of the deck no longer has a negative value to it, and empty slots count as average cards throughout the draft (JamesYouL2, #337).
