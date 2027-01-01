@@ -1,6 +1,6 @@
 # Business Logic & Scoring Specification: "Compositional Brain" (v6.0)
 
-**Engine version:** 6.0 (app 4.41, plus fit to the color pair and the color and rarity correction)
+**Engine version:** 6.0 (app 4.42)
 
 This describes how the app scores today. Rules that were removed, and the tests behind that, are in this file's git history and the release notes. What the engine is missing, and what to test next, is in [Known Gaps and Open Questions](06-known-gaps.md).
 
