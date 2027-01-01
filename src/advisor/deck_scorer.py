@@ -186,10 +186,10 @@ def deck_features(
         return None
     features = dict.fromkeys(WEIGHTS, 0.0)
 
-    # Dataset deck_colors keys are WUBRG-ordered ("UB", not "BU").
-    arch_key = normalize_color_string(
-        "".join(colors) if len(colors) <= 2 else "".join(colors[:2])
-    )
+    splash = set(splash_colors)
+    main = [c for c in colors if c not in splash]
+    # Colors arrive in pip order. A splash can outnumber a main color.
+    arch_key = normalize_color_string("".join(main[:2]))
 
     def rating(card):
         # The card's overall win rate, moved by how well it fits the deck's
@@ -211,8 +211,6 @@ def deck_features(
     )
     features["card_quality"] = (avg_gihwr - global_mean) / global_std
 
-    splash = set(splash_colors)
-    main = [c for c in colors if c not in splash]
     if splash and len(main) <= 2:
         features["splash"] = 1.0
         features["splash_spells"] = sum(
