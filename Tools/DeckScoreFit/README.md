@@ -45,7 +45,7 @@ decks of up to two colors are the baseline. The fit separates splashes into
 a fixed term and a term per spell copy, with separate penalties for three
 and four or more colors. Feature extraction passes the registered deck's
 splash colors when the selected version of the scorer accepts them. See the
-[scoring specification](../../docs/03-business-logic.md#c-deck-score--estimated-record)
+[scoring specification](../../docs/03-business-logic.md#3-the-deck-score)
 for the live weights and calibration.
 
 The fit is a logistic regression of each deck's game wins on its features.
