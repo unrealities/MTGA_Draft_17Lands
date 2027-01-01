@@ -55,6 +55,17 @@ def add_win_rate_estimates(card_ratings: dict) -> None:
         stats[constants.DATA_FIELD_GIHWR_ESTIMATE] = round(mean + spread * sds, 2)
 
 
+def _spell_average(rows, minimum_games=1):
+    """Weight each spell once. 17Lands repeats the same games for each printing."""
+    samples = {}
+    for name, _, value, games in rows:
+        samples.setdefault(name, (value, games))
+    total = sum(games for _, games in samples.values())
+    if total < minimum_games:
+        return None
+    return sum(value * games for value, games in samples.values()) / total
+
+
 def add_pair_fits(card_ratings: dict) -> None:
     """Store how well each spell fits each color pair, in points of GIH win rate.
 
@@ -63,13 +74,13 @@ def add_pair_fits(card_ratings: dict) -> None:
     card. Few games pull it to zero, as in pair_win_rate().
     """
     spells = [
-        card.get(constants.DATA_FIELD_DECK_COLORS, {})
-        for card in card_ratings.values()
+        (card.get(constants.DATA_FIELD_NAME) or card_id, card.get(constants.DATA_FIELD_DECK_COLORS, {}))
+        for card_id, card in card_ratings.items()
         if constants.CARD_TYPE_LAND not in (card.get(constants.DATA_FIELD_TYPES) or [])
     ]
     for pair in map("".join, combinations(constants.CARD_COLORS, 2)):
         rows = []
-        for ratings in spells:
+        for name, ratings in spells:
             stats = ratings.get(pair, {})
             stats.pop(constants.DATA_FIELD_PAIR_FIT, None)
             rate = stats.get(constants.DATA_FIELD_GIHWR)
@@ -78,12 +89,11 @@ def add_pair_fits(card_ratings: dict) -> None:
             )
             games = _games_in_hand(stats)
             if rate and overall and games:
-                rows.append((stats, rate - overall, games))
-        total = sum(games for *_, games in rows)
-        if total < PAIR_FIT_LEAST_GAMES:
+                rows.append((name, stats, rate - overall, games))
+        average = _spell_average(rows, PAIR_FIT_LEAST_GAMES)
+        if average is None:
             continue
-        average = sum(edge * games for _, edge, games in rows) / total
-        for stats, edge, games in rows:
+        for _, stats, edge, games in rows:
             stats[constants.DATA_FIELD_PAIR_FIT] = (
                 games / (games + PAIR_RATE_GAMES) * (edge - average)
             )

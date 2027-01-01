@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from src.advisor.builds import score_build
 from src.advisor.deck_scorer import PAIR_FIT_WEIGHT, deck_features
 from src.advisor.deck_value import marginal_values
 from src.card_utils import add_pair_fits, overall_win_rate, pair_fit
@@ -47,6 +48,18 @@ def test_who_gets_no_fit():
     assert got == {"A": 1.0, "B": -1.0, "Gate": 0.0, "New": 0.0, "Elsewhere": 0.0, "No Stats": 0.0}
 
 
+def test_printings_share_one_sample_but_each_gets_a_fit():
+    first, second = card("A", UB=60.0), card("A", UB=60.0)
+    other = card("B", UB=56.0)
+    fits(first, second, other)
+    assert [pair_fit(c, "UB") for c in (first, second, other)] == [1.0, 1.0, -1.0]
+
+
+def test_printings_cannot_push_a_pair_over_the_sample_threshold():
+    assert fits(card("A", UB=60.0, samples=99), card("A", UB=60.0, samples=99),
+                card("B", UB=50.0, samples=100)) == {"A": 0.0, "B": 0.0}
+
+
 def test_a_pair_with_too_few_games_has_no_fits():
     assert set(fits(card("A", UB=60.0, samples=99), card("B", UB=50.0, samples=100)).values()) == {0.0}
 
@@ -82,6 +95,20 @@ def test_the_deck_score_counts_fit_to_the_decks_own_pair(dataset):
     # Another pair, or one color: the overall rate alone.
     assert quality(["W", "R"]) == quality(["U"]) == pytest.approx((55.0 - mean) / std)
     assert overall_win_rate(c) == c["deck_colors"]["All Decks"]["gihwr"] == 55.0
+
+
+def test_a_splash_with_more_pips_than_a_main_color_keeps_the_main_pair(dataset):
+    metrics = SetMetrics(dataset)
+    (blue,) = dataset.get_data_by_name(["Fits"])
+    deck = [dict(blue, colors=["U"], mana_cost="{U}", count=18),
+            dict(card("Black", "B"), count=3), dict(card("Red", "R"), count=2)]
+
+    def score():
+        return score_build(deck, ["U", "B", "R"], 42, metrics, splash=["R"])[0]
+
+    before = score()
+    deck[-1]["mana_cost"] = "{R}{R}"
+    assert score() == pytest.approx(before)
 
 
 def test_value_to_the_deck_prefers_the_card_that_fits(dataset):
