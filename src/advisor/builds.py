@@ -2,9 +2,10 @@
 src/advisor/builds.py
 The builds of a pool: which ones the app tries, and what each is worth.
 
-draft_builds() is the one place that knows the color pairs and kinds of build
-to try and which colors are a splash. Suggest Deck ranks its builds, and value
-to the deck takes the best score.
+draft_builds() and sealed_builds() are the one place that knows the color pairs
+and kinds of build to try and which colors are a splash. Suggest Deck ranks the
+draft builds, value to the deck takes their best score, and Sealed Studio offers
+the sealed builds as shells.
 """
 
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ from src.mana_cost import mana_color_demand, off_color_requirements
 
 CONSISTENT = "consistent"
 SPLASH = "splash"
+CURVE = "curve"
 SOUP = "soup"
 
 
@@ -103,20 +105,51 @@ def draft_builds(pool, metrics, tier_data=None):
     left out, but one short of spells is not: its score says so."""
     pool = single_copies(pool)
     builds = []
-
-    def add(kind, main, colors, splash=()):
-        if main:
-            context = BuildContext(tuple(colors), tuple(splash), len(pool))
-            score, notes = context.score(main, metrics, tier_data)
-            builds.append(Build(kind, main, context, score, notes))
-
     for pair in identify_top_pairs(pool, metrics, tier_data):
-        add(CONSISTENT, build_variant_consistency(pool, pair, metrics, tier_data), pair)
-        main, splash = build_variant_greedy(pool, pair, metrics, tier_data)
-        add(SPLASH, main, [*pair, splash], (splash,))
+        builds.append(_consistent(pool, pair, metrics, tier_data))
+        builds.append(_splash(pool, pair, metrics, tier_data))
     main, colors = build_variant_soup(pool, metrics, tier_data)
-    add(SOUP, main, colors[:3])
-    return builds
+    builds.append(_scored(SOUP, main, colors[:3], (), pool, metrics, tier_data))
+    return [build for build in builds if build]
+
+
+def sealed_builds(pool, metrics, tier_data=None):
+    """The scored builds of a Sealed pool, at most one of each kind: consistent and
+    splash for the leading color pair, then the curve build for the second pair.
+
+    A pool with no pair to lead uses white-blue for all of them. Pool entries may be
+    stacked or one per copy."""
+    pool = single_copies(pool)
+    if not pool:
+        return []
+    pairs = identify_top_pairs(pool, metrics, tier_data) or [["W", "U"]]
+    first, second = pairs[0], pairs[min(1, len(pairs) - 1)]
+    curve = build_variant_curve(pool, second, metrics, tier_data)
+    builds = [
+        _consistent(pool, first, metrics, tier_data),
+        _splash(pool, first, metrics, tier_data),
+        _scored(CURVE, curve, second, (), pool, metrics, tier_data),
+    ]
+    return [build for build in builds if build]
+
+
+def _consistent(pool, pair, metrics, tier_data):
+    main = build_variant_consistency(pool, pair, metrics, tier_data)
+    return _scored(CONSISTENT, main, pair, (), pool, metrics, tier_data)
+
+
+def _splash(pool, pair, metrics, tier_data):
+    main, color = build_variant_greedy(pool, pair, metrics, tier_data)
+    return _scored(SPLASH, main, [*pair, color], (color,), pool, metrics, tier_data)
+
+
+def _scored(kind, main, colors, splash, pool, metrics, tier_data):
+    """The Build of a main deck made from pool, or None without one."""
+    if not main:
+        return None
+    context = BuildContext(tuple(colors), tuple(splash), len(pool))
+    score, notes = context.score(main, metrics, tier_data)
+    return Build(kind, main, context, score, notes)
 
 
 def build_variant_consistency(pool, colors, metrics, tier_data=None):

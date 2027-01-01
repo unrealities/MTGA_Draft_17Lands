@@ -198,7 +198,7 @@ Transitions into a Post-Draft Recap tracking:
 
 Added in v4.15, the application includes a dedicated workspace for Sealed deckbuilding.
 
-- **AI Shell Generator.** Sealed Studio can generate up to three builds from the pool.
+- **AI Shell Generator.** Sealed Studio can generate up to three builds from the pool (`sealed_builds()` in `src/advisor/builds.py`), scored by the same rule as Suggest Deck's. A main color that no spell in the deck needs is not counted as one of its colors.
   1. **Safe 2-Color:** The best 2-color pair, built from its strongest playables.
   2. **Greedy Splash:** Adds the best off-color cards of one color where they rate above the pair's own, and the pool's useful fixing lands. It is left out if none does. Its score uses the same splash adjustment as draft suggestions.
   3. **Aggro/Tempo:** Filters the secondary best color pair through a strict CMC penalty to build a low-to-the-ground deck.

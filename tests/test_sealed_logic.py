@@ -185,7 +185,49 @@ def test_generate_sealed_shells(monkeypatch):
 
     generate_sealed_shells(session, mock_metrics, None)
 
-    # Should have generated Safe 2-Color and Aggro Curve variants
-    assert len(session.variants) >= 2
-    assert any("Safe 2-Color" in k for k in session.variants.keys())
-    assert any("Aggro Curve" in k for k in session.variants.keys())
+    # The first shell is the open one; no card here can be splashed
+    names = list(session.variants)
+    assert [name.split(" (")[0] for name in names] == ["Safe 2-Color", "Aggro Curve"]
+    assert session.active_variant_name == names[0]
+    for variant in session.variants.values():
+        assert sum(variant.main_deck_counts.values()) == 40
+
+
+def test_shells_need_forty_cards_and_count_copies():
+    """A pool under 40 keeps the player's builds; stacked entries count each copy."""
+    metrics = type("Metrics", (), {"get_metrics": lambda self, c, f: (55.0, 4.0)})()
+    elf = {"colors": ["G"], "mana_cost": "{G}", "cmc": 1, "types": ["Creature"],
+           "deck_colors": {"All Decks": {"gihwr": 58.0}}}
+
+    small = SealedSession("small")
+    small.load_pool([{**elf, "name": f"Elf {i}", "count": 1} for i in range(39)])
+    generate_sealed_shells(small, metrics)
+    assert list(small.variants) == ["Build 1"]
+
+    stacked = SealedSession("stacked")
+    stacked.load_pool([{**elf, "name": f"Elf {i}", "count": 2} for i in range(20)])
+    generate_sealed_shells(stacked, metrics)
+    main, _ = stacked.get_active_deck_lists()
+    assert sum(c["count"] for c in main if "Creature" in c["types"]) == 23
+
+
+def test_shell_titles_show_suggest_decks_score():
+    """Green and blue lead, but the splash deck plays no blue card, so it isn't
+    charged for a third color: it scores 89, and 86 with one."""
+    def card(name, color, gihwr, **fields):
+        return {
+            "name": name, "types": ["Creature"], "colors": [color], "cmc": 3,
+            "mana_cost": f"{{2}}{{{color}}}", "count": 1, "tags": [],
+            "deck_colors": {"All Decks": {"gihwr": gihwr}},
+        } | fields
+
+    pool = [card(f"Elf {i}", "G", 60.0) for i in range(24)]
+    pool += [card(f"Drake {i}", "U", 54.5) for i in range(20)]
+    pool += [card("Dragon", "R", 66.0)]
+    pool += [card("Vista", "R", 55.0, types=["Land"], mana_cost="", cmc=0,
+                  text="{T}: Add {G} or {R}.", tags=["fixing_ramp"])]
+    session = SealedSession("titles")
+    session.load_pool(pool)
+    metrics = type("Metrics", (), {"get_metrics": lambda self, c, f: (55.0, 4.0)})()
+    generate_sealed_shells(session, metrics)
+    assert "Greedy Splash (+R) [89]" in session.variants

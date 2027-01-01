@@ -99,6 +99,8 @@ be added without a copy in the pool.
 them scored, as `Build` objects: the main deck, its deck score and notes, and
 the `BuildContext` that scored it. Suggest Deck and value to the deck both use
 this list. Only Suggest Deck adds a sideboard, a simulation and a label.
+`sealed_builds()` does the same for a Sealed pool, and Sealed Studio turns each
+one into a shell.
 
 Suggestions carry a `BuildContext` with the builder's preferred colors,
 splash colors and original pool size. Manual spell edits clear that context.
