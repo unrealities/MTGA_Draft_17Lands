@@ -248,6 +248,24 @@ def test_evaluate_pack_elite_detection(mock_metrics):
     assert recs[0].is_elite is True
 
 
+def test_the_rest_of_the_pack_does_not_change_a_cards_own_score(mock_metrics, monkeypatch):
+    """Standing out marks a card as elite, but adds nothing to its score."""
+    monkeypatch.setattr(DraftAdvisor, "DECK_VALUE_WEIGHT", 0.0)
+
+    def card(name, gihwr):
+        return {"name": name, "colors": ["G"], "types": ["Creature"], "cmc": 3, "mana_cost": "{2}{G}",
+                "deck_colors": {"All Decks": {"gihwr": gihwr}}}
+
+    def rate(others):
+        pack = [card("Best", 63.0)] + [card(f"Filler {i}", others) for i in range(6)]
+        return DraftAdvisor(mock_metrics, []).evaluate_pack(pack, 1)[0]
+
+    alone, among_equals = rate(50.0), rate(62.9)
+    assert alone.card_name == among_equals.card_name == "Best"
+    assert alone.is_elite
+    assert alone.contextual_score == among_equals.contextual_score == 80.0  # 50 + 15 x 2 SDs
+
+
 def test_iwd_does_not_change_a_score(mock_metrics):
     """Two cards that differ only in IWD score the same."""
 

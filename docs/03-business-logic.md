@@ -22,7 +22,7 @@ Version 5.5 replaced fixed rules with a model that adapts to your draft. Version
 
 There are two scores:
 
-- **Pick score** (the advisor): ranks the cards in a pack. `(base + standout) × castability + value to the deck`
+- **Pick score** (the advisor): ranks the cards in a pack. `base × castability + value to the deck`
 - **Deck score** (Power): ranks whole decks. `75 + 12 × card quality + color cost − 2.5 per missing fixing card − 10 per missing spell`
 
 They meet in **value to the deck**, which is how much a card raises the deck score of the best deck your pool can build.
@@ -30,17 +30,16 @@ They meet in **value to the deck**, which is how much a card raises the deck sco
 | What's left | In the pick score | Impact on drafted decks | In the deck score | Impact on a deck |
 |---|---|---|---|---|
 | **GIH WR** | Base: 15 per standard deviation | Everything below adds to it | Card quality: 12 per standard deviation | ±3.8 |
-| **Colors** | Castability: `0.3x` or `0.01x` off color from Pack 2 | +1.4 to +1.7 (with standout) | A price for splashes, extra colors and missing fixing | ±2.1 |
+| **Colors** | Castability: `0.3x` or `0.01x` off color from Pack 2 | +1.4 to +1.7 (with the old standout bonus) | A price for splashes, extra colors and missing fixing | ±2.1 |
 | **Value to the deck** | Weight 1 | +0.5 to +0.65 (before fit and strong lands) | It is the deck score | |
 | **Fit to the color pair** | Through value to the deck | about +0.3 | 0.55 per point | ±0.5 |
 | **Strong lands** | Through value to the deck | about +0.1 | Not counted | |
 | **Win rate in the pair** | In the base, once you have a pair | about +0.08 | Not counted | |
-| **Standout** | 10 per standard deviation above the pack | 0 to +0.05 | Not counted | |
 | **Missing spells** | Through value to the deck | Not measured alone | −10 each | None in a finished deck |
 
 All impacts are points of game win rate, but the two columns measure different things:
 
-- **Impact on drafted decks:** how much better the advisor's decks are with the part than without it, in simulated drafts of 19 sets. The parts overlap, so don't add them up. Sources: [colors and value to the deck](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/lean-and-rarity/experiments/2026-12-29-lean-and-rarity/RESULTS.md), [fit](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-rating/experiments/2026-12-29-combined-rating/RESULTS.md), [strong lands](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/land-regrade/experiments/2026-12-29-land-regrade/RESULTS.md), [standout](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/standout/experiments/2026-12-29-standout/RESULTS.md), [fit, strong lands, pair win rate and standout together](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/open-questions/experiments/2026-12-30-open-questions/RESULTS.md).
+- **Impact on drafted decks:** how much better the advisor's decks are with the part than without it, in simulated drafts of 19 sets. The parts overlap, so don't add them up. Sources: [colors and value to the deck](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/lean-and-rarity/experiments/2026-12-29-lean-and-rarity/RESULTS.md), [fit](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/combined-rating/experiments/2026-12-29-combined-rating/RESULTS.md), [strong lands](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/land-regrade/experiments/2026-12-29-land-regrade/RESULTS.md), [fit, strong lands and pair win rate together](https://github.com/JamesYouL2/MTGA_Draft_17Lands/blob/exp/open-questions/experiments/2026-12-30-open-questions/RESULTS.md).
 - **Impact on a deck:** how far the part typically moves one player's deck from another's in the same set (one standard deviation), over about 2.6 million decks in those sets, converted from deck score points.
 
 Neither score looks at the mana curve, the number of creatures or removal spells, or the number of lands.
@@ -66,11 +65,7 @@ A card scores 50 at the set's average GIH WR, plus 15 for each standard deviatio
 - **No win rate yet:** 17Lands hides a card's rate until it has 500 games in hand. Until then the app estimates it from the average pick: the set's average, plus 0.25 standard deviations for each pick the card goes earlier than 4.5, or minus as much for each pick later. Tables still show "-".
 - **Reasons shown:** **Better in UB (+6.2)** or **Worse in UB (-5.4)** when the pair moves the score by 5 or more, and **Win rate estimated from average pick**.
 
-### 2.3 Standout
-
-A card more than 0.5 standard deviations above the pack's average GIH WR gains 10 points per standard deviation.
-
-### 2.4 Castability
+### 2.3 Castability
 
 - **Pack 1:** no penalty.
 - **From Pack 2:** a card outside your pair gets `0.3x` ("Off-Color").
@@ -78,7 +73,7 @@ A card more than 0.5 standard deviations above the pack's average GIH WR gains 1
 
 A card without a printed cost counts as one pip. Hybrid mana is checked symbol by symbol; see [hybrid-mana.md](hybrid-mana.md).
 
-### 2.5 Value to the deck
+### 2.4 Value to the deck
 
 A card's value is V(pool + card) − V(pool), where V is the deck score (section 3) of the pool's best quick build. The quick builds are the ones Suggest Deck ranks (section 4.1).
 
@@ -89,10 +84,11 @@ A card's value is V(pool + card) − V(pool), where V is the deck score (section
 - **Reasons shown:** **Better for the deck (+7.4)** or **Worse for the deck** when it moves the score by 5 or more.
 - **Speed:** about 0.25 s a pick. A refresh reuses the last result if the pool, pack and ratings are the same.
 
-### 2.6 Shown, not scored
+### 2.5 Shown, not scored
 
 - **Wheel:** the chance a card comes back, from its average last seen pick and its rank in the pack. It is blank for packs under 9 cards, picks 9 and later, Pick-Two and pods that don't have eight players.
 - **Open Lanes:** which colors seem to be flowing.
+- **Elite picks:** the ⭐ marks a castable card at least 1.5 standard deviations above the pack's average GIH WR.
 - **Card roles:** tags from Scryfall, such as removal. Once a set has win rates, only the fixing tag affects a score: in the double-pip rule and in the deck score's fixing count.
 
 ---
