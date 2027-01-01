@@ -44,7 +44,7 @@ class FakeApp:
         return {"deck": {"rating": 0.0, "deck_cards": pool, "colors": ["W"]}}
 
     def quick_build(self, pool):
-        return 0.0, [], []
+        return 0.0, []
 
     def score_deck(self, deck, pool_size):
         return 75.0 + len(deck)
