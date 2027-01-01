@@ -42,6 +42,7 @@ type Card = {
       gih?: number // Legacy count
       ata?: number // Average pick
       gihwr_estimate?: number // All Decks scoring estimate
+      pair_fit?: number // Color pairs: how well the card fits the pair, for scoring
     }
   }
 }

@@ -9,6 +9,7 @@ helpers, so keeping them here breaks the import cycle.
 
 import re
 import statistics
+from itertools import combinations
 from src import constants
 
 
@@ -22,6 +23,10 @@ ESTIMATE_AVERAGE_PICK = 4.5
 # A pair's win rate for a card counts half once it has this many games in hand.
 # Fitted on the same four sets.
 PAIR_RATE_GAMES = 1000.0
+
+# A color pair needs this many games in hand, over all its spells, for its
+# average to mean anything.
+PAIR_FIT_LEAST_GAMES = 200
 
 
 def add_win_rate_estimates(card_ratings: dict) -> None:
@@ -50,6 +55,62 @@ def add_win_rate_estimates(card_ratings: dict) -> None:
         stats[constants.DATA_FIELD_GIHWR_ESTIMATE] = round(mean + spread * sds, 2)
 
 
+def _spell_average(rows, minimum_games=1):
+    """Weight each spell once. 17Lands repeats the same games for each printing."""
+    samples = {}
+    for name, _, value, games in rows:
+        samples.setdefault(name, (value, games))
+    total = sum(games for _, games in samples.values())
+    if total < minimum_games:
+        return None
+    return sum(value * games for value, games in samples.values()) / total
+
+
+def add_pair_fits(card_ratings: dict) -> None:
+    """Store how well each spell fits each color pair, in points of GIH win rate.
+
+    That is the spell's rate in the pair less its overall rate, less the pair's
+    average of the same difference by games in hand. So a strong pair lifts no
+    card. Few games pull it to zero, as in pair_win_rate().
+    """
+    spells = [
+        (card.get(constants.DATA_FIELD_NAME) or card_id, card.get(constants.DATA_FIELD_DECK_COLORS, {}))
+        for card_id, card in card_ratings.items()
+        if constants.CARD_TYPE_LAND not in (card.get(constants.DATA_FIELD_TYPES) or [])
+    ]
+    for pair in map("".join, combinations(constants.CARD_COLORS, 2)):
+        rows = []
+        for name, ratings in spells:
+            stats = ratings.get(pair, {})
+            stats.pop(constants.DATA_FIELD_PAIR_FIT, None)
+            rate = stats.get(constants.DATA_FIELD_GIHWR)
+            overall = ratings.get(constants.FILTER_OPTION_ALL_DECKS, {}).get(
+                constants.DATA_FIELD_GIHWR
+            )
+            games = _games_in_hand(stats)
+            if rate and overall and games:
+                rows.append((name, stats, rate - overall, games))
+        average = _spell_average(rows, PAIR_FIT_LEAST_GAMES)
+        if average is None:
+            continue
+        for _, stats, edge, games in rows:
+            stats[constants.DATA_FIELD_PAIR_FIT] = (
+                games / (games + PAIR_RATE_GAMES) * (edge - average)
+            )
+
+
+def _games_in_hand(stats: dict):
+    """Older datasets keep the count under "gih" instead of "samples"."""
+    games = stats.get("samples")
+    return stats.get(constants.DATA_FIELD_GIH) if games is None else games
+
+
+def pair_fit(card: dict, colors: str) -> float:
+    """The card's fit to a color pair (add_pair_fits), or 0 if it has none."""
+    stats = card.get(constants.DATA_FIELD_DECK_COLORS, {}).get(colors, {})
+    return stats.get(constants.DATA_FIELD_PAIR_FIT, 0.0)
+
+
 def overall_win_rate(card: dict) -> float:
     """The card's GIH win rate over all decks, or the estimate of it while
     17Lands shows none, or 0. For scoring; show users the 17Lands field."""
@@ -69,14 +130,11 @@ def pair_win_rate(card: dict, colors: str) -> float:
     With few games behind it a pair's rate is mostly luck, so it counts
     n / (n + PAIR_RATE_GAMES) for n games in hand, and the card's overall rate
     counts for the rest. For scoring; show users the 17Lands field.
-    Older datasets keep the count under "gih" instead of "samples".
     """
     stats = card.get(constants.DATA_FIELD_DECK_COLORS, {}).get(colors, {})
     rate = float(stats.get(constants.DATA_FIELD_GIHWR) or 0.0)
     overall = overall_win_rate(card)
-    games = stats.get("samples")
-    if games is None:
-        games = stats.get(constants.DATA_FIELD_GIH)
+    games = _games_in_hand(stats)
     if not rate or not overall or games is None:
         return rate
     weight = games / (games + PAIR_RATE_GAMES)
