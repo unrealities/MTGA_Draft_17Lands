@@ -1,13 +1,13 @@
 import statistics as stats
 from typing import Tuple
 from pydantic import BaseModel
+from src.card_utils import overall_win_rate
 from src.dataset import Dataset
 from src.constants import (
     DECK_COLORS,
     DATA_FIELD_NAME,
     DATA_FIELD_DECK_COLORS,
     WIN_RATE_OPTIONS,
-    DATA_FIELD_GIHWR,
     DATA_FIELD_GIHWR_ESTIMATE,
     FILTER_OPTION_ALL_DECKS,
 )
@@ -71,9 +71,9 @@ class SetMetrics:
                 self._color_metrics[field][color] = self.generate_color_metrics(
                     color, field, dataset
                 )
-        # For the advisor and the deck builder: the GIH WR of every card they
-        # can score, estimates included (card_utils.overall_win_rate). The
-        # figures shown to users stay those of the cards 17Lands rates.
+        # For the advisor and the deck builder: the win rate they score every
+        # card at, estimates and corrections included. The figures shown to
+        # users stay 17Lands' own.
         self._color_metrics[DATA_FIELD_GIHWR_ESTIMATE] = {
             FILTER_OPTION_ALL_DECKS: self.generate_color_metrics(
                 FILTER_OPTION_ALL_DECKS, DATA_FIELD_GIHWR_ESTIMATE, dataset
@@ -117,7 +117,7 @@ class SetMetrics:
 
                 color_stats = deck_stats[std_color]
                 if field == DATA_FIELD_GIHWR_ESTIMATE:
-                    val = color_stats.get(DATA_FIELD_GIHWR) or color_stats.get(field, 0.0)
+                    val = overall_win_rate(card_data)
                 elif field not in color_stats:
                     continue
                 else:

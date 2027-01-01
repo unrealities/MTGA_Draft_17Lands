@@ -39,12 +39,14 @@ def lane(pool, mean, std, recency=False, switch=True):
     switch: from 15 cards on, colors qualify by their share of the pool's
     cards instead of by their weight.
     """
+    from src.card_utils import overall_win_rate  # the app under --src
+
     weights = {c: 0.0 for c in COLORS}
     counts = {c: 0 for c in COLORS}
     for idx, card in enumerate(pool):
         try:
             colors = card.get("colors", [])
-            wr = float(card.get("deck_colors", {}).get("All Decks", {}).get("gihwr", 0.0))
+            wr = overall_win_rate(card)
             if "Land" not in card.get("types", []):
                 for color in colors:
                     counts[color] += 1

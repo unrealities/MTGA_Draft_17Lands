@@ -26,6 +26,7 @@ type Card = {
       gih?: number // Legacy game count when samples is missing
       ata?: number // Average pick
       gihwr_estimate?: number // Derived All Decks estimate used for scoring
+      gihwr_correction?: number // All Decks: points scoring adds for color and rarity
       pair_fit?: number // Derived, color pairs only: points the card beats the pair's average edge by, used for scoring
     }
   }
