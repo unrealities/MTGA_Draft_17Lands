@@ -55,8 +55,8 @@ The `holdout` option also replays on ratings without the replayed drafts' games.
 
 Since 4.33, replay pools preserve the order cards were picked, reconstructed
 from successive pool snapshots. Older reports used card-column order, which
-changes recency-weighted lane detection; lane-sensitive historical results
-are approximate to that extent.
+changed lane detection while recent picks counted more (through 4.41);
+lane-sensitive results from then are approximate to that extent.
 
 The deck-score measure is the best score among the builds Suggest Deck ranks
 (`draft_builds()` in `src/advisor/builds.py`). Copies of the app from before 4.41
@@ -201,8 +201,9 @@ poetry run python Tools/AdvisorReplay/lanes.py --src . --drafts drafts.json.gz -
 poetry run python Tools/AdvisorReplay/lanes_report.py results/*.lanes.json
 ```
 
-The study compares the app with no-recency, no-switch, neither, column-order
-and most-cards variants. Agreement is with the drafter's played colors,
+The tool compares the app with recency, no-switch and most-cards variants.
+The study below also had column-order and neither, from when the app still
+counted recent picks more. Agreement is with the drafter's played colors,
 which need not be the best colors; it does not measure a benefit from
 following the lane. See the [protocol and results](../../experiments/2026-11-15-lane-accuracy/RESULTS.md)
 and the [joint-removal replay](../../experiments/2026-11-15-joint-removals/RESULTS.md).

@@ -51,10 +51,9 @@ Neither score looks at the mana curve, the number of creatures or removal spells
 
 ### 2.1 Your color pair
 
-Colors are never locked in. Every pick updates each color's weight, and recent picks count more.
+Colors are never locked in. Every pick updates each color's weight, and early and late picks count the same.
 
-- **Weight:** each card in the pool adds `max(0.2, 1 + 2z) × recency` to each of its colors, where `z` is its GIH WR in standard deviations from the set's average. Cards more than one standard deviation below average add nothing.
-- **Recency:** from `1.0x` for the first card taken to almost `3.0x` for the latest.
+- **Weight:** each card in the pool adds `max(0.2, 1 + 2z)` to each of its colors, where `z` is its GIH WR in standard deviations from the set's average. Cards more than one standard deviation below average add nothing.
 - **Up to 14 cards:** a color is a main color once its weight reaches 2.5.
 - **From 15 cards:** the two colors with the most spells are main colors, and so is any color with at least 15% of the color count.
 - **Your pair** is the two main colors with the most weight. With fewer than two there is no pair yet.

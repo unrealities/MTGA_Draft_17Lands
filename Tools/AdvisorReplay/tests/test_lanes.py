@@ -60,4 +60,4 @@ def test_report(app, names):
     }
     text = lanes_report.report([run])
     assert "3 drafts, 87 picks" in text
-    assert "| no-recency |" in text and "| MKM | 3 |" in text
+    assert "| recency |" in text and "| MKM | 3 |" in text

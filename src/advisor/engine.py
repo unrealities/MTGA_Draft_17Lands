@@ -245,7 +245,7 @@ class DraftAdvisor:
             self.global_mean - self.global_std,
             len(self.pool),
         )
-        for idx, c in enumerate(self.pool):
+        for c in self.pool:
             try:
                 colors = c.get("colors", [])
                 wr = overall_win_rate(c)
@@ -257,10 +257,9 @@ class DraftAdvisor:
                 base_points = max(
                     0.2, 1.0 + 2.0 * ((wr - self.global_mean) / self.global_std)
                 )
-                recency_mult = 1.0 + (2.0 * (idx / max(1, total_pool_size)))
                 for color in colors:
                     if color in color_weights:
-                        color_weights[color] += base_points * recency_mult
+                        color_weights[color] += base_points
             except:
                 continue
         sorted_w = sorted(color_weights.items(), key=lambda x: x[1], reverse=True)

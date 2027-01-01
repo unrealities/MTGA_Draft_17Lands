@@ -45,6 +45,20 @@ def test_main_archetype_uses_wubrg_key(mock_metrics, first, second, expected):
     assert advisor.main_archetype == expected
 
 
+def test_pick_order_does_not_change_the_colors(mock_metrics):
+    """A recent pick counts no more than the first one."""
+
+    def cards(color, gihwr):
+        return [
+            {"colors": [color], "deck_colors": {"All Decks": {"gihwr": gihwr}}}
+            for _ in range(3)
+        ]
+
+    green, blue = cards("G", 60.0), cards("U", 58.0)
+    for pool in (green + blue, blue + green):
+        assert DraftAdvisor(mock_metrics, pool).main_colors == ["G", "U"]
+
+
 def test_analyze_pool(mock_metrics):
     # Establish a definitive "White Lane" by padding the pool > 15 cards
     pool = [
