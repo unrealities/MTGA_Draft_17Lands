@@ -7,7 +7,8 @@ import tkinter
 import ttkbootstrap as tb
 from ttkbootstrap.constants import *
 from src import constants
-from src.card_logic import row_color_tag, stack_cards, get_deck_metrics
+from src.card_logic import stack_cards, get_deck_metrics
+from src.card_rows import CardRows
 from src.ui.styles import Theme
 from src.ui.components import (
     DynamicTreeviewManager,
@@ -18,7 +19,6 @@ from src.ui.components import (
 )
 from src.ui.advisor_view import AdvisorPanel
 from src.configuration import write_configuration
-from src.card_logic import format_win_rate
 
 
 class CompactOverlay(tb.Toplevel):
@@ -448,113 +448,61 @@ class CompactOverlay(tb.Toplevel):
             if not card_list:
                 return
 
-            processed_rows = []
+            card_rows = CardRows(
+                self.configuration.settings,
+                metrics,
+                active_filter,
+                tier_data,
+                counted=is_pool,
+            )
+
+            def recommendation(card):
+                name = card.get(constants.DATA_FIELD_NAME, "Unknown")
+                return rec_map.get(name) if show_recs else None
+
+            def sort_key(card):
+                if rec := recommendation(card):
+                    return rec.contextual_score
+                stats = card.get("deck_colors", {}).get(active_filter, {})
+                return stats.get("gihwr", 0.0)
+
+            if not is_pool:
+                card_list = sorted(card_list, key=sort_key, reverse=True)
+
             for idx, card in enumerate(card_list):
                 name = card.get(constants.DATA_FIELD_NAME, "Unknown")
-                stats = card.get("deck_colors", {}).get(active_filter, {})
-                rec = rec_map.get(name) if show_recs else None
+                rec = recommendation(card)
+                is_elite = bool(rec and rec.is_elite)
+                is_picked = show_recs and any(
+                    c.get(constants.DATA_FIELD_NAME) == name for c in picked_cards or []
+                )
 
-                row_tag = "bw_odd" if idx % 2 == 0 else "bw_even"
-                if self.configuration.settings.card_colors_enabled:
-                    row_tag = row_color_tag(
-                        card.get(constants.DATA_FIELD_MANA_COST, "")
-                    )
+                display_name = f"⭐ {name}" if is_elite else name
+                if len(display_name) > 22:
+                    display_name = display_name[:20] + ".."
 
-                is_picked = False
-                if picked_cards and show_recs:
-                    if any(
-                        c.get(constants.DATA_FIELD_NAME) == name for c in picked_cards
-                    ):
-                        is_picked = True
-
-                display_name = name
-                if rec:
-                    if rec.is_elite:
-                        display_name = f"⭐ {name}"
-                        if not self.configuration.settings.card_colors_enabled:
-                            row_tag = "elite_bomb"
-
-                if is_picked:
-                    row_tag = "picked"
-
-                row_values = []
-                for field in manager.active_fields:
-                    if field == "name":
-                        short_name = (
-                            display_name
-                            if len(display_name) <= 22
-                            else display_name[:20] + ".."
-                        )
-                        row_values.append(short_name)
-                    elif field == "count":
-                        row_values.append(str(card.get("count", 1) if is_pool else "-"))
-                    elif field == "value":
-                        if rec:
-                            row_values.append(f"{rec.contextual_score:.0f}")
-                        else:
-                            row_values.append("-")
-                    elif field == "colors":
-                        row_values.append("".join(card.get("colors", [])))
-                    elif field == "tags":
-                        raw_tags = card.get("tags", [])
-                        if raw_tags:
-                            icons = [
-                                constants.TAG_VISUALS.get(t, t).split(" ")[0]
-                                for t in raw_tags
-                            ]
-                            row_values.append(" ".join(icons))
-                        else:
-                            row_values.append("-")
-                    elif field == "wheel":
-                        row_values.append(
+                row = card_rows.row(
+                    card,
+                    manager.active_fields,
+                    idx,
+                    own={
+                        "name": display_name,
+                        "value": f"{rec.contextual_score:.0f}" if rec else "-",
+                        "wheel": (
                             f"{rec.wheel_chance:.0f}%"
                             if rec and rec.wheel_chance > 0
                             else "-"
-                        )
-                    elif "TIER" in field:
-                        tier_obj = tier_data.get(field) if tier_data else None
-                        if tier_obj and name in tier_obj.ratings:
-                            row_values.append(tier_obj.ratings[name].rating)
-                        else:
-                            row_values.append("NA")
-                    else:
-                        val = stats.get(field, 0.0)
-                        row_values.append(
-                            format_win_rate(
-                                val,
-                                active_filter,
-                                field,
-                                metrics,
-                                self.configuration.settings.result_format,
-                            )
-                        )
-
-                sort_val = rec.contextual_score if rec else stats.get("gihwr", 0.0)
-                processed_rows.append(
-                    {
-                        "card_name": name,
-                        "vals": row_values,
-                        "tag": row_tag,
-                        "sort_key": sort_val,
-                    }
+                        ),
+                    },
                 )
 
-            if not is_pool:
-                processed_rows.sort(key=lambda x: x["sort_key"], reverse=True)
+                row_tag = row.tag
+                if is_picked:
+                    row_tag = "picked"
+                elif is_elite and not self.configuration.settings.card_colors_enabled:
+                    row_tag = "elite_bomb"
 
-            for i, row in enumerate(processed_rows):
-                if (
-                    not self.configuration.settings.card_colors_enabled
-                    and row["tag"] in ("bw_odd", "bw_even")
-                ):
-                    row["tag"] = "bw_odd" if i % 2 == 0 else "bw_even"
-                tree.insert(
-                    "",
-                    "end",
-                    text=row.get("card_name", ""),
-                    values=row["vals"],
-                    tags=(row["tag"],),
-                )
+                tree.insert("", "end", text=name, values=row.values, tags=(row_tag,))
 
             if hasattr(tree, "reapply_sort"):
                 tree.reapply_sort()

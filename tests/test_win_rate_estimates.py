@@ -5,9 +5,9 @@ import pytest
 
 from src.advisor.deck_scorer import get_card_rating
 from src.advisor.engine import DraftAdvisor
-from src.card_logic import CardResult
+from src.card_rows import CardRows
 from src.card_utils import add_win_rate_estimates, overall_win_rate, pair_win_rate
-from src.configuration import Configuration
+from src.configuration import Settings
 from src.constants import DATA_FIELD_GIHWR_ESTIMATE as ESTIMATE
 from src.dataset import Dataset
 from src.set_metrics import SetMetrics
@@ -90,11 +90,9 @@ def test_the_deck_builder_scores_estimates_against_all_scored_cards(dataset):
 
 
 def test_tables_do_not_show_an_estimate_as_a_win_rate(dataset):
-    rare = dataset.get_data_by_name(["New Rare"])
-    out = CardResult(SetMetrics(dataset), None, Configuration(), 1).return_results(
-        rare, ["All Decks"], ["name", "gihwr"]
-    )
-    assert out[0]["results"] == ["New Rare", "-"]
+    rare = dataset.get_data_by_name(["New Rare"])[0]
+    row = CardRows(Settings(), SetMetrics(dataset)).row(rare, ["name", "gihwr"], 0)
+    assert row.values == ["New Rare", "-"]
 
 
 def in_pair(rate, games, overall=50.0):

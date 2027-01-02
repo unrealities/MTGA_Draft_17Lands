@@ -8,7 +8,6 @@ from itertools import combinations
 from dataclasses import dataclass, field
 import logging
 import math
-import copy
 import io
 import csv
 import json
@@ -19,30 +18,6 @@ from src.card_utils import get_functional_cmc, stack_cards  # noqa: F401 (re-exp
 logger = create_logger()
 
 # --- HELPER CLASSES ---
-
-
-def format_types_for_ui(types_array):
-    """Extracts supertypes from a raw types array, guaranteeing 'Creature' is always first."""
-    if not types_array:
-        return ""
-
-    allowed = {
-        "Creature",
-        "Enchantment",
-        "Land",
-        "Artifact",
-        "Planeswalker",
-        "Instant",
-        "Sorcery",
-        "Battle",
-    }
-    filtered = [t for t in types_array if t in allowed]
-
-    if "Creature" in filtered:
-        filtered.remove("Creature")
-        filtered.insert(0, "Creature")
-
-    return " ".join(filtered)
 
 
 @dataclass
@@ -153,32 +128,6 @@ def get_card_colors(mana_cost):
     except Exception as error:
         logger.error(f"get_card_colors error: {error}")
     return colors
-
-
-def row_color_tag(mana_cost):
-    """Selects the color tag for a table row based on mana cost."""
-    if not mana_cost:
-        return constants.CARD_ROW_COLOR_COLORLESS_TAG
-
-    colors = set()
-    for c in constants.CARD_COLORS:
-        if c in mana_cost:
-            colors.add(c)
-
-    if len(colors) > 1:
-        return constants.CARD_ROW_COLOR_GOLD_TAG
-    elif constants.CARD_COLOR_SYMBOL_RED in colors:
-        return constants.CARD_ROW_COLOR_RED_TAG
-    elif constants.CARD_COLOR_SYMBOL_BLUE in colors:
-        return constants.CARD_ROW_COLOR_BLUE_TAG
-    elif constants.CARD_COLOR_SYMBOL_BLACK in colors:
-        return constants.CARD_ROW_COLOR_BLACK_TAG
-    elif constants.CARD_COLOR_SYMBOL_WHITE in colors:
-        return constants.CARD_ROW_COLOR_WHITE_TAG
-    elif constants.CARD_COLOR_SYMBOL_GREEN in colors:
-        return constants.CARD_ROW_COLOR_GREEN_TAG
-
-    return constants.CARD_ROW_COLOR_COLORLESS_TAG
 
 
 def field_process_sort(field_value):
@@ -292,131 +241,6 @@ def export_draft_to_json(history, dataset, picked_cards_map):
             )
         output.append(pack_data)
     return json.dumps(output, indent=4)
-
-
-def format_win_rate(val, color, field, metrics, result_format):
-    from src import constants
-
-    if val == 0.0 or val == "-":
-        return "-"
-
-    if (
-        not metrics
-        or result_format == constants.RESULT_FORMAT_WIN_RATE
-        or field not in constants.WIN_RATE_OPTIONS
-    ):
-        return f"{val:.1f}" if isinstance(val, float) else str(val)
-
-    mean, std = metrics.get_metrics(color, field)
-    if std == 0:
-        return f"{val:.1f}" if isinstance(val, float) else str(val)
-
-    z_score = (val - mean) / std
-
-    if result_format == constants.RESULT_FORMAT_GRADE:
-        for grade, limit in constants.GRADE_DEVIATION_DICT.items():
-            if z_score >= limit:
-                return grade.strip()
-        return "F"
-    elif result_format == constants.RESULT_FORMAT_RATING:
-        upper, lower = mean + (2.0 * std), mean - (1.67 * std)
-        if upper == lower:
-            return "2.5"
-        rating = ((val - lower) / (upper - lower)) * 5.0
-        return f"{max(0.0, min(5.0, rating)):.1f}"
-
-    return f"{val:.1f}" if isinstance(val, float) else str(val)
-
-
-class CardResult:
-    """Processes lists for UI Tables (Dashboard/Overlay)."""
-
-    def __init__(self, set_metrics, tier_data, configuration, pick_number):
-        self.metrics = set_metrics
-        self.tier_data = tier_data
-        self.configuration = configuration
-        self.pick_number = pick_number
-
-    def return_results(self, card_list, colors, fields):
-        return_list = []
-        for card in card_list:
-            try:
-                selected_card = copy.deepcopy(card)
-                selected_card["results"] = ["NA"] * len(fields)
-                primary_color = (
-                    colors[0] if colors else constants.FILTER_OPTION_ALL_DECKS
-                )
-
-                for count, option in enumerate(fields):
-                    if option in constants.WIN_RATE_OPTIONS or option in [
-                        "alsa",
-                        "iwd",
-                        "ata",
-                        "ohwr",
-                        "gpwr",
-                        "gdwr",
-                        "gnswr",
-                    ]:
-                        stats = card.get("deck_colors", {}).get(primary_color, {})
-                        val = stats.get(option, 0.0)
-
-                        if (
-                            option in constants.WIN_RATE_OPTIONS
-                            and self.configuration.settings.result_format
-                            != constants.RESULT_FORMAT_WIN_RATE
-                        ):
-                            val = self._format_win_rate(val, primary_color, option)
-
-                        selected_card["results"][count] = val if val != 0.0 else "-"
-                    elif option == "name":
-                        selected_card["results"][count] = card.get("name", "Unknown")
-                    elif option == "colors":
-                        selected_card["results"][count] = "".join(
-                            card.get("colors", [])
-                        )
-                    elif "TIER" in option:
-                        if self.tier_data and option in self.tier_data:
-                            tier_list = self.tier_data[option]
-                            card_name = card.get(constants.DATA_FIELD_NAME, "")
-                            if card_name in tier_list.ratings:
-                                selected_card["results"][count] = tier_list.ratings[
-                                    card_name
-                                ].rating
-                            else:
-                                selected_card["results"][count] = "NA"
-                        else:
-                            selected_card["results"][count] = "NA"
-                    elif option == "value":
-                        selected_card["results"][count] = 0
-
-                return_list.append(selected_card)
-            except Exception as e:
-                logger.error(f"CardResult error: {e}")
-        return return_list
-
-    def _format_win_rate(self, val, color, field):
-        """Converts raw winrate to Grade (A+) or Rating (0-5.0) based on set metrics."""
-        if not self.metrics:
-            return val
-        mean, std = self.metrics.get_metrics(color, field)
-        if std == 0:
-            return val
-        z_score = (val - mean) / std
-
-        if self.configuration.settings.result_format == constants.RESULT_FORMAT_GRADE:
-            for grade, limit in constants.GRADE_DEVIATION_DICT.items():
-                if z_score >= limit:
-                    return grade
-            return constants.LETTER_GRADE_F
-        elif (
-            self.configuration.settings.result_format == constants.RESULT_FORMAT_RATING
-        ):
-            upper, lower = mean + (2.0 * std), mean - (1.67 * std)
-            if upper == lower:
-                return 2.5
-            rating = ((val - lower) / (upper - lower)) * 5.0
-            return round(max(0.0, min(5.0, rating)), 1)
-        return val
 
 
 # === EXTRACTED LOGIC IMPORTS ===

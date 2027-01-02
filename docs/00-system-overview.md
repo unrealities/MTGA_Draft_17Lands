@@ -47,6 +47,7 @@ graph TD
 | **Advisor Engine** | Combines pair win rates weighted by sample size, color commitment, mana requirements and each card's contribution to the best deck the pool can build. | Card logic | High |
 | **Deck Builder** | Shares `src/deck.py` with Sealed Studio. Ranks builds by Power, offers a 16-land alternative and runs simulation and optimization in the background. | Card logic | Medium |
 | **Sealed Studio**  | A dedicated workspace for 90+ card pools featuring AI Shell Generation and a 1-to-1 MTGA-style visual CMC-stacked interface.                                               | Card Logic       | Medium                          |
+| **Card rows** | `src/card_rows.py` turns a card into a row of any card table: the cell texts, in the chosen result format and with tier lists, and the row color. Views add only their own cells, such as the advisor's score. | Constants | Medium |
 
 ## 4. Operational Lifecycle
 

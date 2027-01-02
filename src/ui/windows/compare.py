@@ -5,10 +5,9 @@ Professional Card Comparison Workspace.
 
 import tkinter
 from tkinter import ttk
-from src import constants
 from src.ui.styles import Theme
 from src.ui.components import DynamicTreeviewManager, AutocompleteEntry, CardToolTip
-from src.card_logic import format_win_rate, row_color_tag
+from src.card_rows import CardRows
 
 
 class ComparePanel(ttk.Frame):
@@ -110,61 +109,21 @@ class ComparePanel(ttk.Frame):
         for item in t.get_children():
             t.delete(item)
 
+        card_rows = CardRows(
+            self.configuration.settings,
+            metrics,
+            active_color,
+            tier_data,
+            counted=False,
+        )
         for idx, card in enumerate(self.compare_list):
-            row_values = []
-
-            # Apply row color tag if enabled, otherwise fallback to zebra index
-            tag = "bw_odd" if idx % 2 == 0 else "bw_even"
-            if self.configuration.settings.card_colors_enabled:
-                tag = row_color_tag(card.get(constants.DATA_FIELD_MANA_COST, ""))
-
-            for field in self.table_manager.active_fields:
-                if field == "name":
-                    row_values.append(card.get("name", ""))
-                elif field == "colors":
-                    row_values.append("".join(card.get("colors", [])))
-                elif field == "tags":
-                    raw_tags = card.get("tags", [])
-                    if raw_tags:
-                        icons_only = [
-                            constants.TAG_VISUALS.get(t, t).split(" ")[0]
-                            for t in raw_tags
-                        ]
-                        row_values.append(" ".join(icons_only))
-                    else:
-                        row_values.append("-")
-                elif "TIER" in field:
-                    if tier_data and field in tier_data:
-                        tier_obj = tier_data[field]
-                        raw_name = card.get("name", "")
-                        if raw_name in tier_obj.ratings:
-                            row_values.append(tier_obj.ratings[raw_name].rating)
-                        else:
-                            row_values.append("NA")
-                    else:
-                        row_values.append("NA")
-                else:
-                    val = (
-                        card.get("deck_colors", {})
-                        .get(active_color, {})
-                        .get(field, 0.0)
-                    )
-                    row_values.append(
-                        format_win_rate(
-                            val,
-                            active_color,
-                            field,
-                            metrics,
-                            self.configuration.settings.result_format,
-                        )
-                    )
-
+            row = card_rows.row(card, self.table_manager.active_fields, idx)
             t.insert(
                 "",
                 "end",
                 text=card.get("name", ""),
-                values=row_values,
-                tags=(tag,),
+                values=row.values,
+                tags=(row.tag,),
             )
 
         if hasattr(t, "reapply_sort"):

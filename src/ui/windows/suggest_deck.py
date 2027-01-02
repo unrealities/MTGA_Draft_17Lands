@@ -22,6 +22,7 @@ from PIL import Image, ImageTk
 from src import constants
 from src.advisor.deck_builder import active_deck_colors
 from src.card_logic import copy_deck
+from src.card_rows import IF_UNRATED, CardRows
 from src.deck import Deck
 from src.ui.styles import Theme
 from src.ui.components import DynamicTreeviewManager, CardToolTip, AutoScrollbar
@@ -966,7 +967,13 @@ class SuggestDeckPanel(ttk.Frame):
             for item in sb_table.get_children():
                 sb_table.delete(item)
 
-        from src.card_logic import row_color_tag
+        card_rows = CardRows(
+            self.configuration.settings,
+            self.draft.retrieve_set_metrics(),
+            self.current_archetype_key,
+            fallback=IF_UNRATED,
+            percent_sign=True,
+        )
 
         def populate_tree(manager, source_list, is_sb):
             if not manager or not manager.tree:
@@ -980,62 +987,14 @@ class SuggestDeckPanel(ttk.Frame):
                 tree._selection_bound = True
 
             for idx, card in enumerate(source_list):
-                name = card.get(constants.DATA_FIELD_NAME, "Unknown")
-                count = card.get(constants.DATA_FIELD_COUNT, 1)
-                cmc = card.get(constants.DATA_FIELD_CMC, 0)
-                card_colors = "".join(card.get(constants.DATA_FIELD_COLORS, []))
-
-                row_values = []
-                for field in manager.active_fields:
-                    if field == "name":
-                        row_values.append(name)
-                    elif field == "count":
-                        row_values.append(str(count))
-                    elif field == "cmc":
-                        row_values.append(str(cmc))
-                    elif field == "types":
-                        from src.card_logic import format_types_for_ui
-
-                        row_values.append(
-                            format_types_for_ui(
-                                card.get(constants.DATA_FIELD_TYPES, [])
-                            )
-                        )
-                    elif field == "colors":
-                        row_values.append(card_colors)
-                    elif field == "tags":
-                        raw_tags = card.get("tags", [])
-                        if raw_tags:
-                            icons = [
-                                constants.TAG_VISUALS.get(t, t).split(" ")[0]
-                                for t in raw_tags
-                            ]
-                            row_values.append(" ".join(icons))
-                        else:
-                            row_values.append("-")
-                    else:
-                        stats = card.get("deck_colors", {})
-                        arch_stats = stats.get(self.current_archetype_key, {})
-                        if not arch_stats.get("gihwr"):
-                            arch_stats = stats.get("All Decks", {})
-
-                        val = arch_stats.get(field, 0.0)
-                        if val > 0:
-                            row_values.append(f"{val:.1f}%")
-                        else:
-                            row_values.append("-")
-
-                tag = "bw_odd" if idx % 2 == 0 else "bw_even"
-                if self.configuration.settings.card_colors_enabled:
-                    tag = row_color_tag(card.get(constants.DATA_FIELD_MANA_COST, ""))
-
+                row = card_rows.row(card, manager.active_fields, idx)
                 tree.insert(
                     "",
                     "end",
                     iid=str(idx),
-                    text=name,
-                    values=row_values,
-                    tags=(tag,),
+                    text=card.get(constants.DATA_FIELD_NAME, "Unknown"),
+                    values=row.values,
+                    tags=(row.tag,),
                 )
             if hasattr(tree, "reapply_sort"):
                 tree.reapply_sort()

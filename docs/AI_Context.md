@@ -12,6 +12,7 @@ The application is a **Reactive Overlay & Data Warehouse** for Magic: The Gather
 - **State:** Tracks Draft Pack, Missing Wheel Cards, and Taken Pool via persistent JSON state memory.
 - **Decks** use the shared `Deck` model in `src/deck.py`. Preserve copy counts, the sideboard and the imported build's color preferences. See [Domain models](01-domain-models.md#5-decks-and-build-context).
 - **Scoring** uses `src/card_utils.py` for estimated win rates, color and rarity adjustments, sample-weighted pair rates and fit to the main pair. Reprints share one sample per card name. Tables display the recorded rates. See [Business logic](03-business-logic.md).
+- **Card tables** get every row from `CardRows` in `src/card_rows.py`. Add or change a column there, not in a view.
 - **Output:** Renders a floating UI table ranking cards by a contextual "Score" (0-100), and provides a Monte Carlo simulation engine and Sealed Studio for deck optimization.
 
 ## 2. Critical Constraints
