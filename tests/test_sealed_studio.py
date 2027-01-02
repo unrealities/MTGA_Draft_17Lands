@@ -584,3 +584,38 @@ class TestSealedStudio:
             vals = tree.item(bear_row)["values"]
 
             assert "🎯" in str(vals[5]) or "Removal" in str(vals[5])
+
+    def test_tier_list_columns_show_the_ratings(
+        self, root, mock_app_context, mock_pool, tmp_path, monkeypatch
+    ):
+        """Also for a practice pool, when the scanner still has another set's draft
+        and so hands out only that set's tier lists."""
+        from src import tier_list
+        from src.tier_list import Meta, Rating, TierList
+
+        monkeypatch.setattr(tier_list, "TIER_FOLDER", str(tmp_path))
+        monkeypatch.setattr(tier_list, "_TIER_CACHE", {"mtime": 0.0, "files": []})
+        TierList(meta=Meta(set="TRK"), ratings={"Shock": Rating(rating="B+")}).to_file(
+            str(tmp_path / "Tier_TRK_1.txt")
+        )
+        scanner = mock_app_context.orchestrator.scanner
+        scanner.current_draft_id = "test_sealed_tiers"
+        scanner.retrieve_tier_data.return_value = {}
+        config = Configuration()
+        for view in ("sealed_pool_table", "sealed_deck_table"):
+            config.settings.column_configs[view] = ["name", "TIER0"]
+        with patch("src.ui.windows.sealed_studio.ThreadPoolExecutor"):
+            studio = SealedStudioWindow(
+                root, mock_app_context, config, mock_pool, MagicMock()
+            )
+        studio._clear_deck()
+        studio._toggle_view()
+
+        def shown(manager):
+            tree = manager.tree
+            return {tree.set(r, "name"): tree.set(r, "TIER0") for r in tree.get_children()}
+
+        pool = shown(studio.pool_manager)
+        assert (pool["Shock"], pool["Grizzly Bears"]) == ("B+", "NA")
+        studio._add_all_to_deck()
+        assert shown(studio.deck_manager)["Shock"] == "B+"

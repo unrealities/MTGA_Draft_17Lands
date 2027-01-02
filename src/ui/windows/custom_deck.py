@@ -19,7 +19,8 @@ from PIL import Image, ImageTk
 
 from src import constants
 from src.advisor.deck_builder import BuildContext, active_deck_colors
-from src.card_logic import copy_deck, format_types_for_ui
+from src.card_logic import copy_deck
+from src.card_rows import IF_ABSENT, CardRows
 from src.deck import DECK_SIZE, Deck
 from src.ui.styles import Theme
 from src.ui.components import DynamicTreeviewManager, CardToolTip, AutoScrollbar
@@ -1132,7 +1133,13 @@ class CustomDeckPanel(ttk.Frame):
         if active_filter == constants.FILTER_OPTION_AUTO:
             active_filter = "All Decks"
 
-        from src.card_logic import format_win_rate, row_color_tag
+        card_rows = CardRows(
+            self.configuration.settings,
+            metrics,
+            active_filter,
+            tier_data,
+            fallback=IF_ABSENT,
+        )
 
         def populate_tree(manager, source_list, is_sb):
             tree = manager.tree
@@ -1150,67 +1157,14 @@ class CustomDeckPanel(ttk.Frame):
             )
 
             for idx, card in enumerate(sorted_source):
-                row_values = []
-                for field in manager.active_fields:
-                    if field == "name":
-                        row_values.append(card.get("name", "Unknown"))
-                    elif field == "count":
-                        row_values.append(str(card.get("count", 1)))
-                    elif field == "cmc":
-                        row_values.append(str(card.get("cmc", 0)))
-                    elif field == "types":
-                        row_values.append(format_types_for_ui(card.get("types", [])))
-                    elif field == "mana_cost":
-                        row_values.append(card.get("mana_cost", ""))
-                    elif field == "colors":
-                        row_values.append("".join(card.get("colors", [])))
-                    elif field == "tags":
-                        raw_tags = card.get("tags", [])
-                        if raw_tags:
-                            icons = [
-                                constants.TAG_VISUALS.get(t, t).split(" ")[0]
-                                for t in raw_tags
-                            ]
-                            row_values.append(" ".join(icons))
-                        else:
-                            row_values.append("-")
-                    elif "TIER" in field:
-                        if tier_data and field in tier_data:
-                            tier_obj = tier_data[field]
-                            raw_name = card.get("name", "")
-                            if raw_name in tier_obj.ratings:
-                                row_values.append(tier_obj.ratings[raw_name].rating)
-                            else:
-                                row_values.append("NA")
-                        else:
-                            row_values.append("NA")
-                    else:
-                        stats = card.get("deck_colors", {}).get(
-                            active_filter,
-                            card.get("deck_colors", {}).get("All Decks", {}),
-                        )
-                        val = stats.get(field, 0.0)
-                        row_values.append(
-                            format_win_rate(
-                                val,
-                                active_filter,
-                                field,
-                                metrics,
-                                self.configuration.settings.result_format,
-                            )
-                        )
-
-                tag = "bw_odd" if idx % 2 == 0 else "bw_even"
-                if self.configuration.settings.card_colors_enabled:
-                    tag = row_color_tag(card.get(constants.DATA_FIELD_MANA_COST, ""))
-
+                row = card_rows.row(card, manager.active_fields, idx)
                 tree.insert(
                     "",
                     "end",
                     iid=str(idx),
                     text=card.get("name", ""),
-                    values=row_values,
-                    tags=(tag,),
+                    values=row.values,
+                    tags=(row.tag,),
                 )
 
             if hasattr(tree, "reapply_sort"):

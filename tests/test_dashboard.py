@@ -71,10 +71,6 @@ class TestDashboardFrame:
             },
         ]
 
-        # We patch update_pack_data's internal logic, or test the logic that prepares data
-        # Actually, update_pack_data calls CardResult internally? No, the refactored code
-        # inside update_pack_data does the processing directly using tree.active_fields.
-
         # Let's test update_pack_data with raw card objects
         cards = [
             {

@@ -29,7 +29,9 @@ from src.ui.components import (
     AutoScrollbar,
 )
 from src.card_logic import copy_deck, get_deck_metrics
+from src.card_rows import CardRows
 from src.sealed_logic import SealedSession, generate_sealed_shells
+from src.tier_list import TierList
 from src.utils import open_file
 
 
@@ -65,6 +67,7 @@ class SealedStudioWindow(tb.Toplevel):
         self.app_context = app_context
         self.configuration = configuration
         self.metrics = metrics
+        self.tier_data = {}
 
         self.title("Sealed Studio - MTGA Draft Tool")
 
@@ -771,6 +774,9 @@ class SealedStudioWindow(tb.Toplevel):
     def _refresh_data(self):
         if hasattr(self.app_context, "orchestrator"):
             self.metrics = self.app_context.orchestrator.scanner.retrieve_set_metrics()
+        # Every list, as the column menu offers them. The scanner only has those of
+        # its own draft's set, and a practice or imported pool can be another set.
+        self.tier_data, _ = TierList.retrieve_data()
 
         main_deck, sideboard = self.session.get_active_deck_lists()
 
@@ -847,60 +853,18 @@ class SealedStudioWindow(tb.Toplevel):
 
         card_list.sort(key=lambda x: (x.get("cmc", 0), x.get("name", "")))
 
-        from src.card_logic import format_win_rate, row_color_tag, format_types_for_ui
-
-        active_filter = "All Decks"
-
+        card_rows = CardRows(
+            self.configuration.settings, self.metrics, tier_data=self.tier_data
+        )
         for idx, card in enumerate(card_list):
-            row_values = []
-            for field in manager.active_fields:
-                if field == "name":
-                    row_values.append(card.get("name", "Unknown"))
-                elif field == "count":
-                    row_values.append(str(card.get("count", 1)))
-                elif field == "cmc":
-                    row_values.append(str(card.get("cmc", 0)))
-                elif field == "types":
-                    row_values.append(format_types_for_ui(card.get("types", [])))
-                elif field == "colors":
-                    row_values.append("".join(card.get("colors", [])))
-                elif field == "tags":
-                    raw_tags = card.get("tags", [])
-                    row_values.append(
-                        " ".join(
-                            [
-                                constants.TAG_VISUALS.get(t, t).split(" ")[0]
-                                for t in raw_tags
-                            ]
-                        )
-                        if raw_tags
-                        else "-"
-                    )
-                else:
-                    stats = card.get("deck_colors", {}).get(active_filter, {})
-                    val = stats.get(field, 0.0)
-                    row_values.append(
-                        format_win_rate(
-                            val,
-                            active_filter,
-                            field,
-                            self.metrics,
-                            self.configuration.settings.result_format,
-                        )
-                    )
-
-            tag = (
-                row_color_tag(card.get("mana_cost", ""))
-                if self.configuration.settings.card_colors_enabled
-                else ("bw_odd" if idx % 2 == 0 else "bw_even")
-            )
+            row = card_rows.row(card, manager.active_fields, idx)
             tree.insert(
                 "",
                 "end",
                 iid=str(idx),
                 text=card.get("name", ""),
-                values=row_values,
-                tags=(tag,),
+                values=row.values,
+                tags=(row.tag,),
             )
 
         if hasattr(tree, "reapply_sort"):

@@ -4,7 +4,7 @@ import pytest
 
 from src.advisor.deck_scorer import get_card_rating
 from src.advisor.engine import DraftAdvisor
-from src.card_logic import CardResult
+from src.card_rows import CardRows
 from src.card_utils import (
     add_pair_fits,
     add_win_rate_corrections,
@@ -13,7 +13,7 @@ from src.card_utils import (
     pair_fit,
     pair_win_rate,
 )
-from src.configuration import Configuration
+from src.configuration import Settings
 from src.constants import DATA_FIELD_GIHWR_CORRECTION as CORRECTION
 from src.constants import DATA_FIELD_GIHWR_ESTIMATE as ESTIMATE
 from src.dataset import Dataset
@@ -115,8 +115,8 @@ def test_advice_uses_the_correction_and_tables_do_not(dataset):
     assert [r.card_name for r in DraftAdvisor(metrics, []).evaluate_pack(pack, 1)] == ["Rare", "Red", "Blue"]
     blue, red, _ = pack
     assert get_card_rating(red, ["All Decks"], metrics) > get_card_rating(blue, ["All Decks"], metrics)
-    out = CardResult(metrics, None, Configuration(), 1).return_results(pack, ["All Decks"], ["name", "gihwr"])
-    assert sorted(r["results"][1] for r in out) == [55.0, 55.0, 55.0]
+    rows = CardRows(Settings(), metrics)
+    assert [rows.row(c, ["gihwr"], 0).values for c in pack] == [["55.0"]] * 3
 
 
 def test_fit_to_the_pair_does_not_move():

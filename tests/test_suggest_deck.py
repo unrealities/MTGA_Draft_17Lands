@@ -374,3 +374,36 @@ class TestSuggestDeckPanel:
         labels = get_all_text(panel.stats_frame)
         assert any("Black (B): 1" in l for l in labels)
         assert any("Green (G): 1" in l for l in labels)
+
+    @pytest.mark.parametrize(
+        "result_format, expected",
+        [
+            (constants.RESULT_FORMAT_WIN_RATE, ["61.0%", "58.0%", "-"]),
+            (constants.RESULT_FORMAT_GRADE, ["A+", "B+", "-"]),
+            (constants.RESULT_FORMAT_RATING, ["5.0", "3.6", "-"]),
+        ],
+    )
+    def test_win_rates_follow_the_result_format(
+        self, root, mock_draft, result_format, expected
+    ):
+        """A card without a pair win rate shows its All Decks number, graded
+        against All Decks and not against the pair."""
+        means = {"BG": (55.0, 3.0), "All Decks": (54.0, 4.0)}
+        mock_draft.retrieve_set_metrics.return_value.get_metrics.side_effect = (
+            lambda color, field: means[color]
+        )
+        config = Configuration()
+        config.settings.result_format = result_format
+        config.settings.table_sort_states = {}
+        panel = SuggestDeckPanel(root, mock_draft, config)
+        cards = [
+            {"name": "A", "deck_colors": {"BG": {"gihwr": 61.0}, "All Decks": {"gihwr": 50.0}}},
+            {"name": "B", "deck_colors": {"BG": {"gihwr": 0.0}, "All Decks": {"gihwr": 58.0}}},
+            {"name": "C"},
+        ]
+        panel.suggestions = {"Deck": {"colors": ["G", "B"], "deck_cards": cards}}
+        panel._render_deck("Deck")
+
+        tree = panel.table
+        shown = [tree.set(row, "gihwr") for row in tree.get_children()]
+        assert shown == expected

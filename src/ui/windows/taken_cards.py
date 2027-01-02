@@ -9,7 +9,8 @@ from tkinter import ttk
 from typing import List, Dict, Any
 
 from src import constants
-from src.card_logic import stack_cards, copy_deck, row_color_tag
+from src.card_logic import stack_cards, copy_deck
+from src.card_rows import CardRows
 from src.ui.styles import Theme
 from src.ui.components import (
     DynamicTreeviewManager,
@@ -18,7 +19,6 @@ from src.ui.components import (
     CardPile,
     ColorFilterSelector,
 )
-from src.card_logic import format_win_rate
 
 
 class TakenCardsPanel(ttk.Frame):
@@ -246,58 +246,17 @@ class TakenCardsPanel(ttk.Frame):
         for item in t.get_children():
             t.delete(item)
 
+        card_rows = CardRows(
+            self.configuration.settings, metrics, self.active_color, tier_data
+        )
         for idx, card in enumerate(self.current_display_list):
-            row_values = []
-            for field in self.table_manager.active_fields:
-                if field == "name":
-                    row_values.append(card.get("name", "Unknown"))
-                elif field == "count":
-                    row_values.append(card.get("count", 1))
-                elif field == "colors":
-                    row_values.append("".join(card.get("colors", [])))
-                elif field == "tags":
-                    raw_tags = card.get("tags", [])
-                    if raw_tags:
-                        icons_only = [
-                            constants.TAG_VISUALS.get(t, t).split(" ")[0]
-                            for t in raw_tags
-                        ]
-                        row_values.append(" ".join(icons_only))
-                    else:
-                        row_values.append("-")
-                elif "TIER" in field:
-                    if tier_data and field in tier_data:
-                        tier_obj = tier_data[field]
-                        raw_name = card.get("name", "")
-                        if raw_name in tier_obj.ratings:
-                            row_values.append(tier_obj.ratings[raw_name].rating)
-                        else:
-                            row_values.append("NA")
-                    else:
-                        row_values.append("NA")
-
-                else:
-                    val = (
-                        card.get("deck_colors", {})
-                        .get(self.active_color, {})
-                        .get(field, 0.0)
-                    )
-                    row_values.append(
-                        format_win_rate(
-                            val,
-                            self.active_color,
-                            field,
-                            metrics,
-                            self.configuration.settings.result_format,
-                        )
-                    )
-
-            tag = "bw_odd" if idx % 2 == 0 else "bw_even"
-            if int(self.configuration.settings.card_colors_enabled):
-                tag = row_color_tag(card.get(constants.DATA_FIELD_MANA_COST, ""))
-
+            row = card_rows.row(card, self.table_manager.active_fields, idx)
             t.insert(
-                "", "end", text=card.get("name", ""), values=row_values, tags=(tag,)
+                "",
+                "end",
+                text=card.get("name", ""),
+                values=row.values,
+                tags=(row.tag,),
             )
 
         if hasattr(t, "reapply_sort"):
